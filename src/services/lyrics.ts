@@ -19,6 +19,7 @@ export interface LyricResult {
   trackName: string
   artistName: string
   sourceId: string
+  source?: 'local' | 'embedded' | 'qq' | 'lrclib'
 }
 
 export interface LyricCandidate {
@@ -30,6 +31,7 @@ export interface LyricCandidate {
   albumName: string
   duration: number
   image: string
+  instrumental?: boolean
 }
 
 type RawOiapiSong = Awaited<ReturnType<NonNullable<typeof window.electronAPI>['lyricsApi']['search']>>[number]
@@ -41,23 +43,15 @@ function bridge() {
 async function oiSearch(keyword: string, limit = 10): Promise<LyricCandidate[]> {
   const api = bridge()
   if (!api) return []
-  try {
-    const rows = await api.search(keyword, 1, limit)
-    return rows.map(normalizeCandidate).filter(Boolean) as LyricCandidate[]
-  } catch {
-    return []
-  }
+  const rows = await api.search(keyword, 1, limit)
+  return rows.map(normalizeCandidate).filter(Boolean) as LyricCandidate[]
 }
 
-async function oiGetLyric(id: string | number): Promise<string> {
+async function oiGetLyric(id: string | number): Promise<{ content: string; instrumental: boolean }> {
   const api = bridge()
-  if (!api) return ''
-  try {
-    const data = await api.get(id, 'lrc')
-    return data?.content || data?.conteng || ''
-  } catch {
-    return ''
-  }
+  if (!api) return { content: '', instrumental: false }
+  const data = await api.get(id, 'lrc')
+  return { content: data?.content || data?.conteng || '', instrumental: data?.instrumental === true }
 }
 
 function normalizeCandidate(item: RawOiapiSong): LyricCandidate | null {
@@ -71,6 +65,7 @@ function normalizeCandidate(item: RawOiapiSong): LyricCandidate | null {
     albumName: item.album || '',
     duration: Number(item.duration) || 0,
     image: item.image || '',
+    instrumental: item.instrumental,
   }
 }
 
@@ -132,8 +127,13 @@ function compactKeywordParts(raw: string): string[] {
   return out.filter(part => !NOISE.test(part))
 }
 
-function queryCandidates(raw: string): string[] {
+function queryCandidates(raw: string, artist = '', originalTitle = ''): string[] {
   const cands: string[] = []
+  if (artist.trim()) {
+    uniqPush(cands, `${raw} ${artist}`)
+    uniqPush(cands, `${artist} ${raw}`)
+  }
+  if (originalTitle.trim()) uniqPush(cands, originalTitle)
   const quotes = quotedTitles(raw)
   const context = cleanSeg(stripQuoted(raw))
 
@@ -183,7 +183,7 @@ function plainToLines(plain: string): LyricLine[] {
     .split('\n')
     .map((t) => t.trim())
     .filter(Boolean)
-    .filter((t) => !META_LINE.test(t.replace(/^\[[^\]]+]/, '')))
+    .filter((t) => !/^\[(?:ti|ar|al|by|offset|kana|tool|length):.*\]$/i.test(t))
     .map((text) => ({ time: -1, text }))
 }
 
@@ -219,11 +219,12 @@ function normIncludes(haystack: string, needle: string): boolean {
   return n.length >= 2 && h.includes(n)
 }
 
-function scoreCandidate(c: LyricCandidate, ctx: { rawTitle: string; clean: string; duration: number; quoted: string[] }): number {
+function scoreCandidate(c: LyricCandidate, ctx: { rawTitle: string; clean: string; duration: number; quoted: string[]; artistName: string }): number {
   const quotedScore = Math.max(0, ...ctx.quoted.map(q => dice(c.trackName, q)))
   let score = 0
   score += normIncludes(ctx.rawTitle, c.trackName) ? 360 : dice(c.trackName, ctx.clean) * 180
   score += normIncludes(ctx.rawTitle, c.artistName) ? 280 : 0
+  score += dice(c.artistName, ctx.artistName) * 180
   score += quotedScore * 300
   score += c.albumName && normIncludes(ctx.rawTitle, c.albumName) ? 40 : 0
 
@@ -241,59 +242,71 @@ function scoreCandidate(c: LyricCandidate, ctx: { rawTitle: string; clean: strin
   return score
 }
 
-async function searchBestCandidate(track: Track): Promise<LyricCandidate | null> {
-  const queries = queryCandidates(track.title)
-  if (!queries.length) return null
+async function searchBestCandidates(track: Track): Promise<LyricCandidate[]> {
+  const artist = /^(?:未知艺术家|未知歌手|unknown(?: artist)?)$/i.test(track.artist.trim()) ? '' : track.artist
+  const queries = queryCandidates(
+    track.title,
+    track.isLocal ? artist : '',
+    track.isLocal ? track.lyricSearchQuery : '',
+  )
+  if (!queries.length) return []
 
   const seen = new Map<string, LyricCandidate>()
-  for (const q of queries) {
-    const rows = await oiSearch(q, 10)
-    for (const row of rows) if (!seen.has(row.id)) seen.set(row.id, row)
-    if (seen.size >= 24) break
+  const responses = await Promise.allSettled(queries.slice(0, 3).map(query => oiSearch(query, 10)))
+  if (responses.every(response => response.status === 'rejected')) throw new Error('暂时无法连接歌词服务，请稍后重试')
+  for (const response of responses) {
+    if (response.status !== 'fulfilled') continue
+    for (const row of response.value) if (!seen.has(row.id)) seen.set(row.id, row)
   }
 
   const ctx = {
-    rawTitle: track.title,
+    rawTitle: track.isLocal ? `${track.title} ${track.lyricSearchQuery || ''}` : track.title,
     clean: cleanTitle(track.title),
     duration: track.duration || 0,
     quoted: quotedTitles(track.title),
+    artistName: track.isLocal ? artist || '' : '',
   }
 
-  const best = [...seen.values()]
+  return [...seen.values()]
     .map(candidate => ({ candidate, score: scoreCandidate(candidate, ctx) }))
-    .sort((a, b) => b.score - a.score)[0]
-
-  if (!best) return null
-  if (best.score < 120 && !normIncludes(track.title, best.candidate.trackName)) return null
-  return best.candidate
+    .filter(({ candidate, score }) => score >= 120 && (
+      normIncludes(ctx.rawTitle, candidate.trackName) || dice(candidate.trackName, ctx.clean) >= 0.35 || ctx.quoted.some(title => dice(candidate.trackName, title) >= 0.6)
+    ))
+    .sort((left, right) => right.score - left.score)
+    .slice(0, 3)
+    .map(({ candidate }) => candidate)
 }
 
-function lyricToResult(candidate: LyricCandidate, content: string): LyricResult | null {
+function lyricToResult(candidate: LyricCandidate, content: string, instrumental = false): LyricResult | null {
   const syncedLines = parseLrc(content)
   const lines = syncedLines.length ? syncedLines : plainToLines(content)
-  if (!lines.length) return null
+  if (!lines.length && !instrumental) return null
   return {
     lines,
     synced: syncedLines.length > 0,
-    instrumental: false,
+    instrumental,
     trackName: candidate.trackName,
     artistName: candidate.artistName,
     sourceId: String(candidate.songId),
+    source: String(candidate.songId).startsWith('lrclib:') ? 'lrclib' : 'qq',
   }
 }
 
 // ===== 缓存 =====
 
-const CACHE_KEY = 'bilimusic_lyrics_v2'
-const MISS_TTL = 24 * 60 * 60 * 1000
+const CACHE_KEY = 'bilimusic_lyrics_v3'
+const MISS_TTL = 5 * 60 * 1000
+const pendingRequests = new Map<string, Promise<LyricResult | null>>()
+const generations = new Map<string, number>()
 
 type CacheEntry =
-  | { status: 'ok'; result: LyricResult }
-  | { status: 'miss'; ts: number }
+  | { status: 'ok'; result: LyricResult; signature: string; manual: boolean; ts: number }
+  | { status: 'miss'; ts: number; signature: string }
 
 function readCache(): Record<string, CacheEntry> {
   try {
-    return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}')
+    const value = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   } catch {
     return {}
   }
@@ -301,44 +314,82 @@ function readCache(): Record<string, CacheEntry> {
 
 function writeCache(map: Record<string, CacheEntry>): void {
   try {
+    const entries = Object.entries(map)
+    if (entries.length > 400) {
+      entries.sort((left, right) => right[1].ts - left[1].ts)
+      for (const [id, entry] of entries.slice(400)) if (entry.status !== 'ok' || !entry.manual) delete map[id]
+    }
     localStorage.setItem(CACHE_KEY, JSON.stringify(map))
   } catch {
     // 配额满等情况忽略。
   }
 }
 
-function cacheOk(trackId: string, result: LyricResult): void {
+function cacheOk(trackId: string, result: LyricResult, signature: string, manual = false): void {
   const map = readCache()
-  map[trackId] = { status: 'ok', result }
+  map[trackId] = { status: 'ok', result, signature, manual, ts: Date.now() }
   writeCache(map)
 }
 
-function cacheMiss(trackId: string): void {
+function cacheMiss(trackId: string, signature: string): void {
   const map = readCache()
-  map[trackId] = { status: 'miss', ts: Date.now() }
+  map[trackId] = { status: 'miss', ts: Date.now(), signature }
   writeCache(map)
 }
 
 export function clearLyricCache(trackId: string): void {
+  generations.set(trackId, (generations.get(trackId) || 0) + 1)
+  for (const key of pendingRequests.keys()) if (key.startsWith(`${trackId}:`)) pendingRequests.delete(key)
   const map = readCache()
   delete map[trackId]
   writeCache(map)
 }
 
 export async function getLyricForTrack(track: Track): Promise<LyricResult | null> {
-  const entry = readCache()[track.id]
-  if (entry?.status === 'ok') return entry.result
-  if (entry?.status === 'miss' && Date.now() - entry.ts < MISS_TTL) return null
-
-  const candidate = await searchBestCandidate(track)
-  if (!candidate) { cacheMiss(track.id); return null }
-
-  const content = await oiGetLyric(candidate.songId)
-  const result = lyricToResult(candidate, content)
-  if (!result) { cacheMiss(track.id); return null }
-
-  cacheOk(track.id, result)
-  return result
+  const signature = JSON.stringify([track.title, track.artist, Math.round(track.duration || 0), track.lyricSearchQuery])
+  const key = `${track.id}:${signature}`
+  const pending = pendingRequests.get(key)
+  if (pending) return pending
+  const generation = generations.get(track.id) || 0
+  const current = () => (generations.get(track.id) || 0) === generation
+  const request = (async () => {
+    const entry = readCache()[track.id]
+    if (entry?.status === 'ok' && entry.manual) return entry.result
+    if (track.isLocal) {
+      const local = await window.electronAPI?.localMusic?.getLyrics?.(track.id).catch(() => null)
+      if (local?.content) {
+        const candidate = { id: track.id, songId: track.id, mid: '', trackName: track.title, artistName: track.artist, albumName: track.album || '', duration: track.duration, image: '' }
+        const result = lyricToResult(candidate, local.content)
+        if (result) return { ...result, source: local.source }
+      }
+    }
+    if (entry?.signature === signature) {
+      if (entry.status === 'ok' && entry.result.source !== 'local' && entry.result.source !== 'embedded') return entry.result
+      if (entry.status === 'miss' && Date.now() - entry.ts < MISS_TTL) return null
+    }
+    const candidates = await searchBestCandidates(track)
+    let unavailable = 0
+    for (const candidate of candidates) {
+      try {
+        const data = await oiGetLyric(candidate.songId)
+        const result = lyricToResult(candidate, data.content, data.instrumental || candidate.instrumental)
+        if (!result) continue
+        if (current()) cacheOk(track.id, result, signature)
+        return result
+      } catch {
+        unavailable++
+      }
+    }
+    if (unavailable) throw new Error('歌词暂时无法加载，请稍后重试')
+    if (current()) cacheMiss(track.id, signature)
+    return null
+  })()
+  pendingRequests.set(key, request)
+  try {
+    return await request
+  } finally {
+    if (pendingRequests.get(key) === request) pendingRequests.delete(key)
+  }
 }
 
 export async function searchLyricCandidates(query: string): Promise<LyricCandidate[]> {
@@ -348,8 +399,10 @@ export async function searchLyricCandidates(query: string): Promise<LyricCandida
 }
 
 export async function chooseLyricCandidate(trackId: string, record: LyricCandidate): Promise<LyricResult | null> {
-  const content = await oiGetLyric(record.songId)
-  const result = lyricToResult(record, content)
-  if (result) cacheOk(trackId, result)
+  clearLyricCache(trackId)
+  const generation = generations.get(trackId)
+  const data = await oiGetLyric(record.songId)
+  const result = lyricToResult(record, data.content, data.instrumental || record.instrumental)
+  if (result && generation === generations.get(trackId)) cacheOk(trackId, result, '', true)
   return result
 }

@@ -33,6 +33,34 @@ function publish() {
 export function useDownloadQueue() {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => jobs)
 }
+interface DownloadTaskControl {
+  cancelled: boolean
+  filename?: string
+  directory?: string
+  reject?: (error: Error) => void
+}
+interface QueuedDownloadTask { id: string; run: () => Promise<void> }
+const controls = new Map<string, DownloadTaskControl>()
+export async function removeDownloadJob(id: string): Promise<boolean> {
+  const target = jobs.find(job => job.id === id)
+  if (!target) return false
+  const control = controls.get(id)
+  if (control) control.cancelled = true
+  const queuedIndex = tasks.findIndex(task => task.id === id)
+  if (queuedIndex >= 0) tasks.splice(queuedIndex, 1)
+  jobs = jobs.filter(job => job.id !== id)
+  publish()
+  if (queuedIndex >= 0) {
+    control?.reject?.(new Error('下载已取消'))
+    controls.delete(id)
+    pending.delete(id)
+    return true
+  }
+  if (control?.filename) {
+    await window.electronAPI?.biliApi.cancelDownloadAudio(control.filename, control.directory).catch(() => false)
+  }
+  return true
+}
 export function sanitizeFilename(name: string): string {
   return name.replace(/[\x00-\x1f/\\?%*:|"<>]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 65) || 'untitled'
 }
@@ -62,22 +90,24 @@ export function friendlyDownloadError(error: unknown): string {
   return message.replace(/^Error invoking remote method '[^']+': Error: /, '')
 }
 let active = 0
-const tasks: (() => Promise<void>)[] = []
+const tasks: QueuedDownloadTask[] = []
 const pending = new Map<string, Promise<DownloadedTrack>>()
 function pump() {
   while (active < 2 && tasks.length) {
     active++
-    void tasks.shift()!().finally(() => { active--; pump() })
+    void tasks.shift()!.run().finally(() => { active--; pump() })
   }
 }
 export function downloadSingleTrack(track: Track, onProgress?: (message: string) => void): Promise<DownloadedTrack> {
   const existing = pending.get(track.id)
   if (existing) return existing
   const job: DownloadJob = { id: track.id, track, state: 'queued', percent: 0 }
+  const control: DownloadTaskControl = { cancelled: false }
   jobs = [...jobs.filter(j => j.id !== track.id).slice(-199), job]
   publish()
   const promise = new Promise<DownloadedTrack>((resolve, reject) => {
-    tasks.push(async () => {
+    control.reject = reject
+    tasks.push({ id: track.id, run: async () => {
       let unsubscribe: (() => void) | undefined
       try {
         if (!window.electronAPI?.biliApi) throw new Error('请在桌面客户端中下载音乐')
@@ -85,6 +115,7 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
         const format = settings.downloadFormat === 'm4a' ? 'm4a' : 'mp3'
         const recorded = getDownloadedTracks().find(item => item.id === track.id)
         const local = recorded?.localFilename.endsWith(`.${format}`) ? await getLocalAudio(track) : null
+        if (control.cancelled) throw new Error('下载已取消')
         if (local) {
           const item = getDownloadedTracks().find(t => t.id === track.id)!
           if (item) { job.state = 'completed'; job.percent = 100; resolve(item); return }
@@ -92,9 +123,12 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
         job.state = 'resolving'; publish(); onProgress?.('正在解析音频地址…')
         const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
         const source = await extractAudio(track.bvid || track.id, fallback)
+        if (control.cancelled) throw new Error('下载已取消')
         if (!source.audioUrl) throw new Error('未找到可用音频流')
         const filename = `${sanitizeFilename(track.title)} - ${sanitizeFilename(track.artist)}_${sanitizeFilename(track.id).slice(0, 28)}.${format}`
         const directory = settings.downloadDir?.trim() || undefined
+        control.filename = filename
+        control.directory = directory
         job.state = 'downloading'; publish()
         unsubscribe = window.electronAPI.biliApi.onDownloadProgress(data => {
           if (data.filename !== filename) return
@@ -103,16 +137,29 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
           onProgress?.(data.phase === 'transcoding' ? '正在转码 MP3 并写入封面标签…' : data.percent === null ? '正在下载…' : `正在下载 ${Math.floor(data.percent)}%`)
         })
         const result = await window.electronAPI.biliApi.downloadAudio(source.audioUrl, filename, directory, { title: track.title, artist: track.artist, album: track.album || track.title, coverUrl: track.coverUrl || source.coverUrl })
+        if (control.cancelled) {
+          await window.electronAPI.biliApi.deleteDownloadedFile(filename, directory)
+          throw new Error('下载已取消')
+        }
         const item: DownloadedTrack = { ...track, filePath: result.filePath, fileSize: result.size, localFilename: filename, downloadedAt: Date.now() }
         saveDownloadedTracks([item, ...getDownloadedTracks().filter(t => t.id !== track.id)])
         job.state = 'completed'; job.percent = 100
         onProgress?.('下载完成'); resolve(item)
       } catch (error) {
-        job.state = 'failed'; job.error = friendlyDownloadError(error)
-        reject(new Error(job.error))
-      } finally { unsubscribe?.(); pending.delete(track.id); publish() }
-    })
+        if (control.cancelled) reject(new Error('下载已取消'))
+        else {
+          job.state = 'failed'; job.error = friendlyDownloadError(error)
+          reject(new Error(job.error))
+        }
+      } finally {
+        unsubscribe?.()
+        if (pending.get(track.id) === promise) pending.delete(track.id)
+        if (controls.get(track.id) === control) controls.delete(track.id)
+        publish()
+      }
+    } })
   })
+  controls.set(track.id, control)
   pending.set(track.id, promise)
   pump()
   return promise

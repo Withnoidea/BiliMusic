@@ -13,6 +13,10 @@ export interface Track {
   playCount: number
   isLiked: boolean
   likedAt?: string // 收藏时间，供云同步按 like/unlike 时间合并
+  isLocal?: boolean
+  localAudioUrl?: string
+  lyricSearchQuery?: string
+  audioFormat?: string
 }
 
 export interface Playlist {

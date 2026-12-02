@@ -81,6 +81,90 @@ test('default settings migrate to MP3 while an explicit M4A preference survives'
   assert.equal(storage.loadAppSettings().downloadFormat, 'mp3')
 })
 
+test('failed download jobs can be removed from the persisted queue', async () => {
+  const values = new Map()
+  const downloadManager = load('src/services/downloadManager.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+    '@/utils/storage': { loadAppSettings: () => ({}) },
+    '@/services/api': { extractAudio: async () => { throw new Error('unused') } },
+    globals: {
+      localStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+      window: { electronAPI: undefined, dispatchEvent() {} },
+    },
+  })
+  const track = { id: 'BVfailed', title: 'Track', artist: 'Artist' }
+  await assert.rejects(downloadManager.downloadSingleTrack(track))
+  assert.equal(downloadManager.useDownloadQueue().length, 1)
+  assert.equal(await downloadManager.removeDownloadJob('BVfailed'), true)
+  assert.equal(downloadManager.useDownloadQueue().length, 0)
+  assert.equal(await downloadManager.removeDownloadJob('BVfailed'), false)
+})
+
+test('queued and resolving downloads can be cancelled and removed', async () => {
+  const values = new Map()
+  const resolvers = new Map()
+  const downloadManager = load('src/services/downloadManager.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+    '@/utils/storage': { loadAppSettings: () => ({}) },
+    '@/services/api': { extractAudio: id => new Promise(resolve => { resolvers.set(id, resolve) }) },
+    globals: {
+      localStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+      window: { electronAPI: { biliApi: {} }, dispatchEvent() {} },
+    },
+  })
+  const resolvingTrack = { id: 'BVresolving', title: 'Resolving', artist: 'Artist' }
+  const secondResolvingTrack = { id: 'BVsecond', title: 'Second', artist: 'Artist' }
+  const queuedTrack = { id: 'BVqueued', title: 'Queued', artist: 'Artist' }
+  const resolving = downloadManager.downloadSingleTrack(resolvingTrack)
+  const secondResolving = downloadManager.downloadSingleTrack(secondResolvingTrack)
+  const queued = downloadManager.downloadSingleTrack(queuedTrack)
+  const queuedResult = assert.rejects(queued, /已取消/)
+  assert.equal(await downloadManager.removeDownloadJob(queuedTrack.id), true)
+  await queuedResult
+  assert.deepEqual(Array.from(downloadManager.useDownloadQueue(), job => job.id), [resolvingTrack.id, secondResolvingTrack.id])
+  const resolvingResult = assert.rejects(resolving, /已取消/)
+  assert.equal(await downloadManager.removeDownloadJob(resolvingTrack.id), true)
+  const secondResolvingResult = assert.rejects(secondResolving, /已取消/)
+  assert.equal(await downloadManager.removeDownloadJob(secondResolvingTrack.id), true)
+  resolvers.get(resolvingTrack.id)({ audioUrl: 'https://audio.example/unused' })
+  resolvers.get(secondResolvingTrack.id)({ audioUrl: 'https://audio.example/unused' })
+  await resolvingResult
+  await secondResolvingResult
+  assert.equal(downloadManager.useDownloadQueue().length, 0)
+})
+
+test('active downloads are cancelled in Electron and removed from the queue', async () => {
+  const values = new Map()
+  let resolveStarted, rejectDownload
+  let cancelledFilename
+  const started = new Promise(resolve => { resolveStarted = resolve })
+  const downloadManager = load('src/services/downloadManager.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+    '@/utils/storage': { loadAppSettings: () => ({}) },
+    '@/services/api': { extractAudio: async () => ({ audioUrl: 'https://upos.test.bilivideo.com/audio' }) },
+    globals: {
+      localStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+      window: {
+        electronAPI: { biliApi: {
+          onDownloadProgress: () => () => {},
+          downloadAudio: () => { resolveStarted(); return new Promise((_resolve, reject) => { rejectDownload = reject }) },
+          cancelDownloadAudio: async filename => { cancelledFilename = filename; return true },
+        } },
+        dispatchEvent() {},
+      },
+    },
+  })
+  const track = { id: 'BVactive', title: 'Active', artist: 'Artist', coverUrl: '' }
+  const active = downloadManager.downloadSingleTrack(track)
+  const activeResult = assert.rejects(active, /已取消/)
+  await started
+  const removal = downloadManager.removeDownloadJob(track.id)
+  assert.equal(cancelledFilename.endsWith('.mp3'), true)
+  rejectDownload(new Error('aborted'))
+  assert.equal(await removal, true)
+  await activeResult
+  assert.equal(downloadManager.useDownloadQueue().length, 0)
+})
 test('real FFmpeg export contains MP3 audio, ID3 title/artist/album/cover and final-size integrity receipt', async () => {
   const root = await fs.mkdtemp(path.resolve('artifacts/mp3-test-'))
   const handlers = new Map(), protocols = new Map(), reports = []

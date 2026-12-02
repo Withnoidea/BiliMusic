@@ -9,7 +9,9 @@ import { assertTrustedSender, audioFile, downloadDirectory, validateAudioUrl } f
 import { transcodeMp3, validateMetadata, type AudioMetadata } from './transcode'
 
 const activeFiles = new Set<string>()
+const activeDownloads = new Map<string, AbortController>()
 const tokens = new Map<string, { filename: string; directory: string; size: number }>()
+const streamTokens = new Map<string, string>()
 let active = 0
 const waiting: (() => void)[] = []
 async function acquire() { if (active >= 2) await new Promise<void>(resolve => waiting.push(resolve)); else active++ }
@@ -23,6 +25,22 @@ const receiptPath = (file: string) => path.join(app.getPath('userData'), 'audio-
 
 export function registerDownloadHandlers() {
   ipcMain.handle('bili:getDownloadDir', async (event, custom?: string) => { assertTrustedSender(event); return downloadDirectory(custom) })
+  ipcMain.handle('bili:cancelDownloadAudio', async (event, filename: string, custom?: string) => {
+    assertTrustedSender(event)
+    const file = await audioFile(filename, custom)
+    const controller = activeDownloads.get(file)
+    if (!controller) return false
+    controller.abort()
+    return true
+  })
+  ipcMain.handle('bili:streamAudio', async (event, value: string) => {
+    assertTrustedSender(event)
+    const audioUrl = validateAudioUrl(value)
+    const token = randomUUID()
+    if (streamTokens.size >= 64) streamTokens.delete(streamTokens.keys().next().value!)
+    streamTokens.set(token, audioUrl)
+    return 'bilimusic-stream://remote/' + token
+  })
   ipcMain.handle('bili:downloadAudio', async (event, url: string, filename: string, custom?: string, metadata?: AudioMetadata) => {
     assertTrustedSender(event)
     const tags = validateMetadata(metadata)
@@ -30,10 +48,11 @@ export function registerDownloadHandlers() {
     const file = await audioFile(filename, custom)
     if (activeFiles.has(file)) throw new Error('该音频正在下载')
     activeFiles.add(file)
+    const controller = new AbortController()
+    activeDownloads.set(file, controller)
     await acquire()
     const temporary = file + '.' + randomUUID() + '.part'
     const converted = temporary + '.mp3'
-    const controller = new AbortController()
     let timeout = setTimeout(() => controller.abort(), 30000)
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
@@ -56,6 +75,7 @@ export function registerDownloadHandlers() {
       const reader = response.body.getReader()
       while (true) {
         const { value, done } = await reader.read()
+        if (controller.signal.aborted) throw new Error('下载已取消')
         if (done) break
         clearTimeout(timeout)
         timeout = setTimeout(() => controller.abort(), 30000)
@@ -67,15 +87,17 @@ export function registerDownloadHandlers() {
         }
       }
       if (!received || (total && received !== total)) throw new Error('文件未完整下载，请重试')
+      if (controller.signal.aborted) throw new Error('下载已取消')
       await handle.sync()
       await handle.close(); handle = undefined
       clearTimeout(timeout)
       let output = temporary
       if (filename.endsWith('.mp3')) {
         if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received, total, percent: 90, phase: 'transcoding' })
-        await transcodeMp3(temporary, converted, tags)
+        await transcodeMp3(temporary, converted, tags, controller.signal)
         output = converted
       }
+      if (controller.signal.aborted) throw new Error('下载已取消')
       // Receipts and renderer records describe the exported file, not the CDN stream.
       const size = (await fs.stat(output)).size
       const sha256 = await digest(output)
@@ -94,6 +116,7 @@ export function registerDownloadHandlers() {
       await fs.unlink(temporary).catch(() => {})
       await fs.unlink(converted).catch(() => {})
       activeFiles.delete(file)
+      activeDownloads.delete(file)
       release()
     }
   })
@@ -140,6 +163,38 @@ export function registerDownloadHandlers() {
       tokens.set(token, { filename, directory: path.dirname(file), size: stat.size })
       return `bilimusic-audio://local/${token}`
     } catch { return null }
+  })
+  protocol.handle('bilimusic-stream', async request => {
+    const url = new URL(request.url)
+    const audioUrl = url.hostname === 'remote' ? streamTokens.get(url.pathname.slice(1)) : undefined
+    if (!audioUrl || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 404 })
+    const range = request.headers.get('range')
+    if (range && !/^bytes=\d*-\d*$/.test(range)) return new Response(null, { status: 416 })
+    try {
+      let target = audioUrl
+      let response: Response | undefined
+      for (let hop = 0; hop < 5; hop++) {
+        response = await net.fetch(target, {
+          headers: { Accept: 'audio/*,*/*;q=0.8', Referer: 'https://www.bilibili.com', ...(range ? { Range: range } : {}) },
+          credentials: 'omit',
+          redirect: 'manual',
+        })
+        if (![301, 302, 303, 307, 308].includes(response.status)) break
+        const next = response.headers.get('location')
+        await response.body?.cancel()
+        if (!next) return new Response(null, { status: 502 })
+        target = validateAudioUrl(new URL(next, target).href)
+      }
+      if (!response || [301, 302, 303, 307, 308].includes(response.status)) return new Response(null, { status: 502 })
+      const headers = new Headers()
+      for (const name of ['accept-ranges', 'content-length', 'content-range', 'content-type', 'etag', 'last-modified']) {
+        const value = response.headers.get(name)
+        if (value) headers.set(name, value)
+      }
+      return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers })
+    } catch {
+      return new Response(null, { status: 502 })
+    }
   })
   protocol.handle('bilimusic-audio', async request => {
     const url = new URL(request.url)

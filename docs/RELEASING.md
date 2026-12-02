@@ -12,7 +12,7 @@
 
 ## 发布流程
 
-1. 同步修改 `package.json` 与 `package-lock.json` 的版本，例如 `1.0.4`，运行 `npm test`、`npm run build`。
+1. 同步修改 `package.json` 与 `package-lock.json` 的版本，例如 `1.1.0`，运行 `npm test`、`npm run lint`、`npm run build`。
 2. 本地 Windows：`npm run electron:build` 生成 `release/win-unpacked`、安装包、`latest.yml` 和 blockmap。`npm run build:ota` 生成 `release/ota/ota.json` 与 `renderer-<版本>.asar`。
 3. 推荐在本 fork 启用 Actions，推送与 package 版本一致的 `v<版本>` tag（例如 `v1.0.4`）。`.github/workflows/build.yml` 构建多平台产物并发布到触发工作流的仓库。手动 workflow_dispatch 只构建，不发布 Release。
 4. 若手动发布，把安装包、对应的 `latest*.yml`、blockmap、`ota.json` 和 `renderer-<版本>.asar` 全部上传到同一个正式 Release 的附件根目录。不要只上传源代码 zip 或把 OTA 附件藏在子目录中。
@@ -37,3 +37,26 @@ npm run build:ota
 ```
 
 使用隔离数据目录运行 `scripts/smoke-electron.cjs --packaged` 验证实际 ASAR，包含删除后导航、缺失歌单、fork 更新提示、扫码 Cookie 重试、播放队列与桌面歌词。未签名包可能触发 Windows SmartScreen；不要把未进行的真实安装或手机扫码称作已验证。
+
+### 正在运行旧版时：独立目录打包
+
+不要强制终止用户播放器，也不要尝试覆写被占用的 `release/win-unpacked`。v1.1.0 的完整检查示例：
+
+```powershell
+npm test
+npm run lint
+npm run build
+npx electron-builder --win nsis --x64 --publish never --config.directories.output=release/1.1.0
+.\node_modules\electron\dist\electron.exe scripts/smoke-electron.cjs --packaged --release-dir=release/1.1.0 --allow-hotkey-conflict
+.\node_modules\electron\dist\electron.exe scripts/smoke-local-music.cjs --packaged --release-dir=release/1.1.0
+$env:OTA_MIN_SHELL='1.1.0'
+node scripts/build-ota.mjs release/1.1.0
+Compress-Archive -Path .\release\1.1.0\win-unpacked\* -DestinationPath .\release\1.1.0\BiliMusic-1.1.0-win-x64-portable.zip -CompressionLevel Optimal
+node scripts/verify-release.cjs release/1.1.0
+```
+
+`--allow-hotkey-conflict` 仅适用于明确确认旧版占用媒体键的验收，报告必须保留跳过项；无占用时不要用它隐藏注册失败。若环境设置了 `ELECTRON_RUN_AS_NODE`，启动 GUI 测试前仅在测试子进程移除此变量。
+
+整包检查与本地音乐检查报告必须同时匹配当前 ASAR 的 SHA-256，不能复用旧包截图或旧报告。后者涵盖时长、封面、本地／内嵌／在线回退歌词、断网后重试、手动匹配、搜索筛选、窄窗口和分批加载。截图需要等待动效稳定，并实际检查文字可见性。
+
+本次新增主进程 IPC 和原生环境下使用的元数据依赖，因此 `minShellVersion` 必须为 `1.1.0`，不得把界面补丁下发给旧外壳。手工上传同名产物时应防止 tag CI 同时覆盖已验证的安装包和 `latest.yml`；发布后重新核对 GitHub 附件大小、摘要、tag 目标及 latest 更新入口。

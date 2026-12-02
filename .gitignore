@@ -44,3 +44,8 @@ platform/HarmonyOS/oh_modules
 
 /artifacts/qa-upgrade/profile-*/
 /artifacts/qa-upgrade-packaged/profile-*/
+
+/artifacts/qa-local-ui/profile-*/
+/artifacts/qa-local-ui-packaged/profile-*/
+/artifacts/qa-local-playback/profile-*/
+/artifacts/startup-diagnosis/profile-*/

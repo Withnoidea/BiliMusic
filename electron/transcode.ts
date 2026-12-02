@@ -29,7 +29,7 @@ function coverUrl(value: string): string {
   return url.href
 }
 
-async function downloadCover(value: string, file: string) {
+async function downloadCover(value: string, file: string, signal?: AbortSignal) {
   const inline = /^data:image\/(?:png|jpeg|webp);base64,([a-z0-9+/=]+)$/i.exec(value)
   if (inline) {
     const data = Buffer.from(inline[1], 'base64')
@@ -39,6 +39,9 @@ async function downloadCover(value: string, file: string) {
   }
   let url = coverUrl(value)
   const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) controller.abort()
   const timeout = setTimeout(() => controller.abort(), 30000)
   try {
     for (let hop = 0; hop < 5; hop++) {
@@ -68,32 +71,39 @@ async function downloadCover(value: string, file: string) {
       return
     }
     throw new Error('歌曲封面重定向过多')
-  } finally { clearTimeout(timeout); controller.abort() }
+  } finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); controller.abort() }
 }
 
 /** Explicit argv, no shell; FFmpeg can only read local files, never remote playlists. */
-export function runFfmpeg(args: string[], timeoutMs = 10 * 60 * 1000): Promise<void> {
+export function runFfmpeg(args: string[], timeoutMs = 10 * 60 * 1000, signal?: AbortSignal): Promise<void> {
   if (!ffmpegStatic) return Promise.reject(new Error('此平台未提供 FFmpeg 转码器'))
+  if (signal?.aborted) return Promise.reject(new Error('下载已取消'))
   const binary = ffmpegStatic.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
   return new Promise((resolve, reject) => {
     const child = spawn(binary, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
     let diagnostic = '', timedOut = false
+    let cancelled = false
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
+    const abort = () => { cancelled = true; child.kill() }
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, timeoutMs)
+    signal?.addEventListener('abort', abort, { once: true })
     child.stderr.on('data', (chunk: Buffer) => { diagnostic = (diagnostic + chunk.toString()).slice(-3000) })
-    child.once('error', (error) => { clearTimeout(timer); reject(new Error(`无法启动 MP3 转码器：${error.message}`)) })
+    child.once('error', (error) => { cleanup(); reject(new Error(`无法启动 MP3 转码器：${error.message}`)) })
     child.once('close', (code) => {
-      clearTimeout(timer)
-      if (timedOut) reject(new Error('MP3 转码超时，请重试'))
+      cleanup()
+      if (cancelled) reject(new Error('下载已取消'))
+      else if (timedOut) reject(new Error('MP3 转码超时，请重试'))
       else if (code !== 0) reject(new Error(`MP3 转码失败：${diagnostic || code}`))
       else resolve()
     })
   })
 }
 
-export async function transcodeMp3(input: string, output: string, metadata: AudioMetadata): Promise<void> {
+export async function transcodeMp3(input: string, output: string, metadata: AudioMetadata, signal?: AbortSignal): Promise<void> {
   const cover = output + '.cover'
   try {
-    if (metadata.coverUrl) await downloadCover(metadata.coverUrl, cover)
+    if (metadata.coverUrl) await downloadCover(metadata.coverUrl, cover, signal)
+    if (signal?.aborted) throw new Error('下载已取消')
     const args = ['-y', '-protocol_whitelist', 'file,pipe', '-i', input]
     if (metadata.coverUrl) args.push('-protocol_whitelist', 'file,pipe', '-i', cover)
     args.push('-map', '0:a:0')
@@ -101,7 +111,7 @@ export async function transcodeMp3(input: string, output: string, metadata: Audi
     args.push('-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '320k', '-threads', '1', '-id3v2_version', '3', '-write_id3v1', '1',
       '-metadata', `title=${metadata.title}`, '-metadata', `artist=${metadata.artist}`, '-metadata', `album=${metadata.album || metadata.title}`,
       '-f', 'mp3', output)
-    await runFfmpeg(args)
+    await runFfmpeg(args, undefined, signal)
     const stat = await fs.stat(output)
     if (stat.size < 128) throw new Error('MP3 转码结果无效')
   } finally { await fs.unlink(cover).catch(() => {}) }

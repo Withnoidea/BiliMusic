@@ -54,7 +54,12 @@ export async function audioFile(filename: string, custom?: string): Promise<stri
 }
 export function validateAudioUrl(value: string): string {
   const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')
-    || !['bilivideo.com', 'bilivideo.cn', 'akamaized.net'].some(domain => url.hostname.endsWith('.' + domain))) throw new Error('不允许的音频源地址')
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
+  const allowedHost = ['bilivideo.com', 'bilivideo.cn', 'akamaized.net']
+    .some(domain => hostname === domain || hostname.endsWith('.' + domain))
+  if (!allowedHost || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || (url.port && url.port !== '443')) {
+    throw new Error('不允许的音频源地址')
+  }
+  if (url.protocol === 'http:') url.protocol = 'https:'
   return url.href
 }

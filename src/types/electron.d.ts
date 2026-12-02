@@ -23,6 +23,8 @@ interface BiliApi {
     audioMimeType: string
     bandwidth: number
   }>
+  streamAudio: (audioUrl: string) => Promise<string>
+  cancelDownloadAudio: (filename: string, customDir?: string) => Promise<boolean>
   getDownloadDir: (customDir?: string) => Promise<string>
   deleteDownloadedFile: (filename: string, customDir?: string) => Promise<{ success: boolean; error?: string }>
   checkDownloadedFiles: (filenames: string[], customDir?: string) => Promise<Record<string, { exists: boolean; size?: number }>>
@@ -61,6 +63,8 @@ export interface OiapiSong {
   album_mid: string
   duration: number
   image: string
+  provider?: 'qq' | 'lrclib'
+  instrumental?: boolean
 }
 
 export interface OiapiLyricData {
@@ -68,6 +72,7 @@ export interface OiapiLyricData {
   conteng?: string
   base64?: string
   cache?: boolean
+  instrumental?: boolean
 }
 
 interface LyricsApi {
@@ -175,6 +180,11 @@ declare global {
       openExternal: (url: string) => Promise<void>
       openPath: (path: string) => Promise<string>
       selectFolder?: (defaultPath?: string) => Promise<string | null>
+      localMusic?: {
+        list: () => Promise<{ folder: string | null; tracks: import('./index').Track[]; scanWarnings: string[] }>
+        selectFolder: (defaultPath?: string) => Promise<{ folder: string; tracks: import('./index').Track[]; scanWarnings: string[] } | null>
+        getLyrics: (trackId: string) => Promise<{ content: string; source: 'local' | 'embedded' } | null>
+      }
       getAppVersion?: () => Promise<string>
       checkForUpdate?: () => Promise<void>
       quitAndInstall?: () => void

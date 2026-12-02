@@ -3,7 +3,7 @@ import { Download, FolderOpen, HardDrive, Play, RefreshCw, Trash2 } from 'lucide
 import { useNavigate } from 'react-router-dom'
 import { usePlayer } from '@/contexts/PlayerContext'
 import { ActionButton, EmptyLibrary, MusicHero, MusicPageShell, MusicSection, TrackList, TrackListRow } from '@/components/AppleMusicPage'
-import { getDownloadedTracks, useDownloadQueue, downloadSingleTrack, removeDownloadedTrack, clearAllDownloadedTracks, openDownloadsFolder, getDownloadsFolderPath, friendlyDownloadError } from '@/services/downloadManager'
+import { getDownloadedTracks, useDownloadQueue, downloadSingleTrack, removeDownloadJob, removeDownloadedTrack, clearAllDownloadedTracks, openDownloadsFolder, getDownloadsFolderPath, friendlyDownloadError } from '@/services/downloadManager'
 
 export default function Downloads() {
   const [tracks, setTracks] = useState(getDownloadedTracks)
@@ -42,7 +42,11 @@ export default function Downloads() {
     {active.length > 0 && <MusicSection title={`下载队列 · ${active.length}`} icon={<Download size={19} />}>
       <div className="download-jobs">{active.map(job => <div className="download-job" key={job.id}>
         <div className="download-job__copy"><strong>{job.track.title}</strong><span>{job.state === 'failed' ? job.error : job.state === 'queued' ? '等待下载 · 最多同时下载 2 首' : job.state === 'transcoding' ? '正在转码 MP3 · 写入封面与标签…' : job.state === 'resolving' ? '正在获取音频…' : job.percent === null ? '正在下载 · 大小未知' : `正在下载 ${Math.floor(job.percent)}%`}</span></div>
-        {job.state === 'failed' ? <ActionButton tone="subtle" onClick={() => void downloadSingleTrack(job.track).catch(report)}><RefreshCw size={15} />重试</ActionButton> : <progress aria-label={`${job.track.title} 下载进度`} max={100} value={job.percent ?? undefined} />}
+        {job.state === 'failed' && <ActionButton tone="subtle" onClick={() => void downloadSingleTrack(job.track).catch(report)}><RefreshCw size={15} />重试</ActionButton>}
+        {job.state === 'failed' ? <button type="button" className="track-action-button" title="移除失败任务" aria-label={`移除 ${job.track.title} 下载任务`} onClick={() => void removeDownloadJob(job.id).catch(report)}><Trash2 size={16} /></button> : <>
+          <progress aria-label={`${job.track.title} 下载进度`} max={100} value={job.percent ?? undefined} />
+          <button type="button" className="track-action-button" title="取消下载" aria-label={`取消 ${job.track.title} 下载任务`} onClick={() => void removeDownloadJob(job.id).catch(report)}><Trash2 size={16} /></button>
+        </>}
       </div>)}</div>
     </MusicSection>}
     {!tracks.length ? <>

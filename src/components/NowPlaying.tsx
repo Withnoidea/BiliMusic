@@ -1,5 +1,6 @@
 import { useCoverColor } from '@/hooks/useCoverColor'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Track } from '@/types'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -32,8 +33,10 @@ export default function NowPlaying() {
   const { expanded, close } = useNowPlaying()
   const { settings } = useAppSettings()
   const track = player.currentTrack
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
+  const hasCover = Boolean(track?.coverUrl && track.coverUrl !== failedCoverUrl)
   const ambient = useCoverColor(track?.coverUrl)
-  const lyrics = useLyrics(track, expanded && settings.showLyrics)
+  const lyrics = useLyrics(track, settings.showLyrics && (expanded || Boolean(track?.isLocal)))
   const duration = liveDuration || track?.duration || 0
   const [fullscreen, setFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -175,7 +178,7 @@ export default function NowPlaying() {
             <span />
           </div>
           <div className="now-playing-bg">
-            {track.coverUrl && (
+            {hasCover && (
               <>
                 <motion.div
                   className="now-playing-bg__cover"
@@ -253,7 +256,7 @@ export default function NowPlaying() {
                   animate={{ opacity: player.isPlaying ? [0.35, 0.72, 0.4] : 0.26 }}
                   transition={{ duration: 3.8, repeat: Infinity, ease: 'easeInOut' }}
                 />
-                <motion.img
+                {hasCover ? <motion.img
                   layoutId="np-cover"
                   className="now-playing-cover"
                   src={track.coverUrl}
@@ -261,10 +264,11 @@ export default function NowPlaying() {
                   loading="eager"
                   decoding="sync"
                   draggable={false}
+                  onError={() => setFailedCoverUrl(track.coverUrl)}
                   initial={false}
                   animate={{ opacity: 1, scale: 1, rotateX: 0 }}
                   transition={spring}
-                />
+                /> : <div className="now-playing-cover now-playing-cover--empty" role="img" aria-label={`${track.title} 暂无封面`}><Music size={96} aria-hidden="true" /></div>}
               </div>
 
               <div className="now-playing-meta">
@@ -520,40 +524,75 @@ function LyricsPanel({
   lyrics, track, onSeek, currentTime,
 }: {
   lyrics: ReturnType<typeof useLyrics>
-  track: { title: string; artist: string }
+  track: Track
   onSeek: (t: number) => void
   currentTime: number
 }) {
-  const { status, result, search, choose, retry } = lyrics
+  const { status, result, error, search, choose, retry } = lyrics
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<LyricCandidate[]>([])
   const [searching, setSearching] = useState(false)
   const [choosingId, setChoosingId] = useState<string | null>(null)
+  const [searchError, setSearchError] = useState('')
+  const [hasSearched, setHasSearched] = useState(false)
+  const searchRequest = useRef(0)
+
+  useEffect(() => {
+    searchRequest.current++
+    setSearchOpen(false)
+    setResults([])
+    setSearching(false)
+    setChoosingId(null)
+    setSearchError('')
+    setHasSearched(false)
+  }, [track.id])
 
   const openSearch = () => {
     setQuery(`${track.title} ${track.artist}`.trim())
     setResults([])
+    setSearchError('')
+    setHasSearched(false)
     setSearchOpen(true)
   }
 
   const doSearch = async () => {
     if (!query.trim()) return
+    const request = ++searchRequest.current
     setSearching(true)
-    const r = await search(query)
-    setResults(r)
-    setSearching(false)
+    setSearchError('')
+    setHasSearched(true)
+    try {
+      const candidates = await search(query)
+      if (request === searchRequest.current) setResults(candidates)
+    } catch (searchFailure) {
+      if (request === searchRequest.current) {
+        setResults([])
+        setSearchError(searchFailure instanceof Error ? searchFailure.message : '搜索失败，请稍后重试')
+      }
+    } finally {
+      if (request === searchRequest.current) setSearching(false)
+    }
   }
 
   const pick = async (record: LyricCandidate) => {
+    const request = ++searchRequest.current
     setChoosingId(record.id)
-    await choose(record)
+    const selected = await choose(record)
+    if (request !== searchRequest.current) return
     setChoosingId(null)
-    setSearchOpen(false)
+    if (selected) setSearchOpen(false)
   }
 
   return (
     <div className="lyrics-panel">
+      <div className="lyrics-panel__toolbar">
+        <span aria-live="polite">{result?.source ? ({ local: '本地 LRC', embedded: '内嵌歌词', lrclib: 'LRCLIB', qq: 'QQ 音乐' }[result.source]) : '歌词'}{result?.synced ? ' · 逐行同步' : ''}</span>
+        <div>
+          <button type="button" onClick={retry} disabled={status === 'loading'} title="重新自动匹配歌词">重试</button>
+          <button type="button" onClick={openSearch} title="搜索并手动选择歌词"><Search size={14} /> 匹配歌词</button>
+        </div>
+      </div>
       <div className="lyrics-panel__body">
         {status === 'loading' && (
           <Centered>
@@ -565,9 +604,20 @@ function LyricsPanel({
           <Centered>
             <Music size={42} strokeWidth={1.25} />
             <strong>暂无歌词</strong>
-            <span>这首歌在歌词库里还没有匹配到</span>
+            <span>{track.isLocal ? '可将同名 .lrc 放在音频旁，或按歌名和歌手手动匹配' : '试试按歌名和歌手手动匹配'}</span>
             <button type="button" onClick={openSearch}><Search size={14} /> 手动搜索歌词</button>
           </Centered>
+        )}
+        {status === 'error' && (
+          <Centered>
+            <Music size={36} strokeWidth={1.25} />
+            <strong>歌词暂时无法加载</strong>
+            <span role="status">{error}</span>
+            <button type="button" onClick={retry}>重新加载歌词</button>
+          </Centered>
+        )}
+        {status === 'instrumental' && (
+          <Centered><Music size={42} strokeWidth={1.25} /><strong>纯音乐</strong><span>这个版本没有人声歌词，放松听一会儿</span></Centered>
         )}
         {(status === 'ok' || status === 'unsynced') && result && (
           <>
@@ -588,7 +638,7 @@ function LyricsPanel({
           >
             <div className="lyrics-drawer__head">
               <span>手动匹配歌词</span>
-              <button type="button" onClick={() => setSearchOpen(false)}><X size={18} /></button>
+              <button type="button" aria-label="关闭歌词搜索" onClick={() => { searchRequest.current++; setSearching(false); setSearchOpen(false) }}><X size={18} /></button>
             </div>
             <div className="lyrics-drawer__search">
               <input
@@ -596,6 +646,7 @@ function LyricsPanel({
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') doSearch() }}
                 placeholder="歌名 歌手"
+                aria-label="搜索歌词的歌名或歌手"
                 autoFocus
               />
               <button type="button" onClick={doSearch} disabled={searching}>
@@ -604,12 +655,13 @@ function LyricsPanel({
               </button>
             </div>
             <div className="lyrics-drawer__list">
-              {results.length === 0 && !searching && <div className="lyrics-drawer__empty">输入歌名或歌手后搜索</div>}
+              {searchError && <div role="alert" className="lyrics-drawer__empty">{searchError}</div>}
+              {results.length === 0 && !searching && !searchError && <div className="lyrics-drawer__empty">{hasSearched ? '没有找到匹配结果，试试简化歌名或补充歌手' : '输入歌名或歌手后搜索'}</div>}
               {results.map((r) => (
                 <button key={r.id} type="button" className="lyrics-candidate" onClick={() => pick(r)} disabled={choosingId === r.id}>
                   <span>
                     <strong>{r.trackName}</strong>
-                    <small>{r.artistName} · {r.albumName || 'QQ Music'} · {formatTime(r.duration)}</small>
+                    <small>{r.artistName} · {r.albumName || (r.id.startsWith('lrclib:') ? 'LRCLIB' : 'QQ 音乐')} · {formatTime(r.duration)}</small>
                   </span>
                   {choosingId === r.id ? <Loader2 size={16} className="spin" /> : <span>选择</span>}
                 </button>

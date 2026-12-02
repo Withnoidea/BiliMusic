@@ -11,6 +11,7 @@ const electronExternals = [
   'electron',
   'electron-updater',
   'ffmpeg-static',
+  'music-metadata',
   ...builtinModules,
   ...builtinModules.map((m) => `node:${m}`),
 ]

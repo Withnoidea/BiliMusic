@@ -29,6 +29,10 @@ async function verify() {
   assert.ok(smoke.passed && smoke.packaged, 'Packaged smoke test must pass')
   assert.equal(smoke.appVersion, version)
   assert.equal(smoke.testedAsarSha256, await digest(archive), 'Smoke test must match this exact ASAR')
+  const localSmoke = JSON.parse(fs.readFileSync('artifacts/qa-local-ui-packaged/smoke-result.json', 'utf8'))
+  assert.ok(localSmoke.passed && localSmoke.packaged, 'Packaged local-library UI smoke test must pass')
+  assert.equal(localSmoke.version, version)
+  assert.equal(localSmoke.testedAsarSha256, await digest(archive), 'Local-library smoke must match this exact ASAR')
   const ota = JSON.parse(fs.readFileSync(`${releaseDir}/ota/ota.json`, 'utf8'))
   assert.equal(ota.rendererVersion, version)
   assert.equal(ota.shellVersion, version)
@@ -50,6 +54,7 @@ async function verify() {
   const manifest = {
     version, verifiedAt: new Date().toISOString(), status: 'PASS', buildErrors: 0,
     verifiedPackagedAssets: built.length, packagedSmokeChecks: smoke.checks, packagedSmokeSkipped: smoke.skippedChecks || [],
+    localMusicChecks: localSmoke.checks,
     unpacked: { path: `${releaseDir}/win-unpacked`, files: unpacked.length, bytes: unpacked.reduce((sum, file) => sum + fs.statSync(file).size, 0) },
     files: inventory,
   }

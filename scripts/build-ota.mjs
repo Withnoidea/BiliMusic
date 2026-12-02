@@ -15,7 +15,8 @@ if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   process.exit(1)
 }
 
-const outDir = path.join(root, 'release', 'ota')
+const releaseDir = process.argv[2] || 'release'
+const outDir = path.resolve(root, releaseDir, 'ota')
 fs.mkdirSync(outDir, { recursive: true })
 
 const asarName = `renderer-${version}.asar`
@@ -41,5 +42,5 @@ const manifest = {
 }
 fs.writeFileSync(path.join(outDir, 'ota.json'), `${JSON.stringify(manifest, null, 2)}\n`)
 
-console.log(`OTA 渲染包：release/ota/${asarName} (${(buf.length / 1048576).toFixed(2)} MB)`)
-console.log(`manifest：release/ota/ota.json  rendererVersion=${version} minShellVersion=${minShellVersion}`)
+console.log(`OTA 渲染包：${path.relative(root, asarPath)} (${(buf.length / 1048576).toFixed(2)} MB)`)
+console.log(`manifest：${path.relative(root, path.join(outDir, 'ota.json'))}  rendererVersion=${version} minShellVersion=${minShellVersion}`)

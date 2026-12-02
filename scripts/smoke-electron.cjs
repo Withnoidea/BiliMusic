@@ -46,6 +46,8 @@ const updateRequests = [], externalUrls = []
 shell.openExternal = async url => { externalUrls.push(url) }
 net.fetch = async (url, options) => {
   const address = String(url)
+  if (address.startsWith('https://www.oiapi.net/')) return Response.json({ code: 1, data: { items: [] } })
+  if (address.startsWith('https://lrclib.net/')) return Response.json([])
   if (address.startsWith('https://test.bilivideo.com/')) return new Response(silent, { headers: { 'content-type': 'audio/mp4', 'content-length': String(silent.length) } })
   if (address.startsWith('https://github.com/') || address.startsWith('https://api.github.com/')) {
     updateRequests.push(address)
@@ -76,7 +78,7 @@ app.whenReady().then(() => {
     else if (url.pathname.endsWith('/view')) data = { bvid: track.bvid, aid: 1, cid: 1, title: track.title, owner: { name: track.artist }, pic: cover, duration: 25 }
     else if (url.pathname.endsWith('/playurl')) {
       playRequests++
-      data = { dash: { audio: [{ id: 30280, bandwidth: 64000, baseUrl: dataSource ? 'data:audio/mp4;base64,' + silent.toString('base64') : 'https://test.bilivideo.com/silent.m4a', mimeType: 'audio/mp4' }] } }
+      data = { dash: { audio: [{ id: 30280, bandwidth: 64000, baseUrl: dataSource ? 'https://test.bilivideo.com/refreshed.m4a' : 'https://test.bilivideo.com/silent.m4a', mimeType: 'audio/mp4' }] } }
     } else if (url.pathname.endsWith('/generate')) data = { url: 'https://passport.bilibili.com/test', qrcode_key: 'qa-key-' + (++qrGenerated) }
     else if (url.pathname.endsWith('/poll')) {
       await loginServerReady
@@ -184,10 +186,25 @@ async function run() {
     assert.equal(prefs.sandbox, true)
   }
   // Simulate a CDN/network failure after a seek; the player must resolve a fresh source and preserve position.
+  const beforeRefresh = playRequests
   dataSource = true
   await js(`window.__audioElements.at(-1).currentTime=8; window.__audioElements.at(-1).dispatchEvent(new Event('error'));`)
-  await waitFor(() => playRequests > beforeLocal, 'silent source refresh')
-  await waitFor(() => js('window.__audioElements.at(-1).src.startsWith("data:") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime >= 8'), 'resumed playback at saved position')
+  await waitFor(() => playRequests > beforeRefresh, 'silent source refresh')
+  await waitFor(() => js('window.__audioElements.at(-1).src.startsWith("bilimusic-stream://remote/") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime >= 8'), 'resumed playback at saved position')
+  const localFolder = path.join(profile, "osos's favourite")
+  fs.mkdirSync(localFolder)
+  fs.copyFileSync(path.join(root, 'tests/fixtures/silence.m4a'), path.join(localFolder, 'Local playback.m4a'))
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [localFolder] })
+  const localLibrary = await js('window.electronAPI.localMusic.selectFolder()')
+  assert.equal(localLibrary.tracks.length, 1)
+  await js("location.hash='/local-music'")
+  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 1 && document.querySelector(".am-track-row__main h3")?.textContent === "Local playback"'), 'selected local music folder')
+  const beforeFolderPlayback = playRequests
+  await js('document.querySelector(".am-track-row").click()')
+  await waitFor(() => js('window.__audioElements.at(-1)?.src.startsWith("bilimusic-local-audio://") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime > 0'), 'selected folder audio playback')
+  const folderPlayback = await js(`(()=>{const audio=window.__audioElements.at(-1);return{src:audio?.src,paused:audio?.paused,currentTime:audio?.currentTime,readyState:audio?.readyState,networkState:audio?.networkState,errorCode:audio?.error?.code,errorMessage:audio?.error?.message,trackId:JSON.parse(localStorage.getItem('bilimusic_player_state')||'null')?.currentTrack?.id,text:document.body.innerText.slice(-350)}})()`)
+  assert.ok(folderPlayback.src?.startsWith('bilimusic-local-audio://') && !folderPlayback.paused && folderPlayback.currentTime > 0, 'selected folder playback failed: ' + JSON.stringify(folderPlayback))
+  assert.equal(playRequests, beforeFolderPlayback, 'selected local folder playback must not fetch playUrl')
   await js(`window.electronAPI.updateTrayPlayerState({hasTrack:true,title:'test',artist:'test',coverUrl:'',isPlaying:true,queueLength:1,theme:'dark'})`)
   const invalidPath = await js(`window.electronAPI.openPath(${JSON.stringify('C:\\Windows')}).then(() => false, () => true)`)
   assert.equal(invalidPath, true)
@@ -425,7 +442,7 @@ async function run() {
   assert.equal(failures.length, 0, failures.join('\n'))
   fs.writeFileSync(path.join(output, 'smoke-error.txt'), '')
   const testedAsarSha256 = packaged ? require('node:crypto').createHash('sha256').update(require('original-fs').readFileSync(path.join(root, releaseDir, 'win-unpacked/resources/app.asar'))).digest('hex') : null
-  fs.writeFileSync(path.join(output, 'smoke-result.json'), JSON.stringify({ passed: true, releaseDir, appVersion: app.getVersion(), testedAt: new Date().toISOString(), testedAsarSha256, packaged, skippedChecks, updateRequests, externalUrls, qrUpstreamPolls, qrCookieHeaderEntries, checks: ['delete populated/empty playlist then native mouse navigation on all nine pages', 'missing route and externally deleted playlist settle without render loop', 'fork-only update endpoints and about/release links', 'no-release message, network failure retry and manual download without OTA', 'music-only discovery and three disjoint refresh batches', 'all PlayerBar Chinese titles, repeat badge/toast and desktop lyrics toggle', 'clean mixed recommendations and non-repeating refresh', 'full favorites and playlist queues', 'sequential next/previous', 'shuffle full coverage and history', 'QR real HTTP merged headers, double-store persistence and immediate profile refresh', 'confirmed QR flush failure retries without upstream re-poll or false expiry', 'genuine server expiry still works', 'idle lyric preview and long-line ellipsis', 'four-edge lyric clamp, no incremental drift, blur/cancel/global release recovery', 'production debug switch closed', 'no credential bridge', '320kbps MP3 export with title, artist, album and cover', 'verified local playback without playUrl', '720px responsive layout and metadata legibility', 'all three global media shortcuts registered', 'error refresh and position recovery', 'path boundary rejection', 'authorized folder selection and opening', '680px minimum layout', 'hidden-window playback controls', 'keyboard slider tooltip', 'all windows sandboxed and isolated', 'no renderer console errors'].filter(check => !unavailableHotkeys.length || check !== 'all three global media shortcuts registered'), playRequests, viewport: overflow }, null, 2))
+  fs.writeFileSync(path.join(output, 'smoke-result.json'), JSON.stringify({ passed: true, releaseDir, appVersion: app.getVersion(), testedAt: new Date().toISOString(), testedAsarSha256, packaged, skippedChecks, updateRequests, externalUrls, qrUpstreamPolls, qrCookieHeaderEntries, checks: ['delete populated/empty playlist then native mouse navigation on all nine pages', 'missing route and externally deleted playlist settle without render loop', 'fork-only update endpoints and about/release links', 'no-release message, network failure retry and manual download without OTA', 'music-only discovery and three disjoint refresh batches', 'all PlayerBar Chinese titles, repeat badge/toast and desktop lyrics toggle', 'clean mixed recommendations and non-repeating refresh', 'full favorites and playlist queues', 'sequential next/previous', 'shuffle full coverage and history', 'QR real HTTP merged headers, double-store persistence and immediate profile refresh', 'confirmed QR flush failure retries without upstream re-poll or false expiry', 'genuine server expiry still works', 'idle lyric preview and long-line ellipsis', 'four-edge lyric clamp, no incremental drift, blur/cancel/global release recovery', 'production debug switch closed', 'no credential bridge', '320kbps MP3 export with title, artist, album and cover', 'verified downloaded playback without playUrl', 'selected-folder local playback with spaces and apostrophe', '720px responsive layout and metadata legibility', 'all three global media shortcuts registered', 'error refresh and position recovery', 'path boundary rejection', 'authorized folder selection and opening', '680px minimum layout', 'hidden-window playback controls', 'keyboard slider tooltip', 'all windows sandboxed and isolated', 'no renderer console errors'].filter(check => !unavailableHotkeys.length || check !== 'all three global media shortcuts registered'), playRequests, viewport: overflow }, null, 2))
   console.log('SMOKE PASS', JSON.stringify({ playRequests, viewport: overflow }))
   if (!process.argv.includes('--interactive')) app.exit(0)
 }

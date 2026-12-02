@@ -16,6 +16,7 @@ const Recent = lazy(() => import('@/pages/Recent'))
 const Favorites = lazy(() => import('@/pages/Favorites'))
 const Playlists = lazy(() => import('@/pages/Playlists'))
 const Downloads = lazy(() => import('@/pages/Downloads'))
+const LocalMusic = lazy(() => import('@/pages/LocalMusic'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const Import = lazy(() => import('@/pages/Import'))
 
@@ -67,6 +68,7 @@ export default function App() {
                   <Route path="/import" element={<Import />} />
                   <Route path="/downloads" element={<Downloads />} />
                   <Route path="/settings" element={<Settings />} />
+                  <Route path='/local-music' element={<LocalMusic />} />
                 </Route>
               </Routes>
               <GlobalLoginDialog />

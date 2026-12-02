@@ -39,6 +39,9 @@ const biliApi = {
 
   downloadAudio: (audioUrl, filename, customDir, metadata) =>
     ipcRenderer.invoke('bili:downloadAudio', audioUrl, filename, customDir, metadata),
+  cancelDownloadAudio: (filename, customDir) =>
+    ipcRenderer.invoke('bili:cancelDownloadAudio', filename, customDir),
+  streamAudio: (audioUrl) => ipcRenderer.invoke('bili:streamAudio', audioUrl),
   getDownloadDir: (customDir) => ipcRenderer.invoke('bili:getDownloadDir', customDir),
   deleteDownloadedFile: (filename, customDir) => ipcRenderer.invoke('bili:deleteDownloadedFile', filename, customDir),
   checkDownloadedFiles: (filenames, customDir) => ipcRenderer.invoke('bili:checkDownloadedFiles', filenames, customDir),
@@ -65,6 +68,12 @@ const lyricsApi = {
   // 获取指定歌曲的 LRC 歌词
   get: (id, format) =>
     ipcRenderer.invoke('lyrics:get', id, format),
+}
+
+const localMusic = {
+  list: () => ipcRenderer.invoke('local-music:list'),
+  selectFolder: (defaultPath) => ipcRenderer.invoke('local-music:select-folder', defaultPath),
+  getLyrics: (trackId) => ipcRenderer.invoke('local-music:get-lyrics', trackId),
 }
 
 const playlistApi = {
@@ -138,5 +147,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   desktopLyrics,
   biliApi,
   lyricsApi,
+  localMusic,
   playlistApi,
 })

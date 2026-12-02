@@ -9,6 +9,7 @@ import { registerLyricsApiHandlers } from './lyricsApi'
 import { initUpdates, getActiveRendererRoot } from './updater'
 import { registerWebdavHandlers } from './webdav'
 import { registerPlaylistImportHandlers } from './playlistImportApi'
+import { registerLocalMusicHandlers } from './localMusicApi'
 
 import { assertTrustedSender, grantDirectory, downloadDirectory, validateAbsolutePath, isWithin } from './security'
 
@@ -48,6 +49,8 @@ if (!isHarmonyOS) {
 // 提供合法 origin，模块脚本与相对资源即可正常加载。须在 app ready 之前注册。
 protocol.registerSchemesAsPrivileged([
   { scheme: 'bilimusic-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'bilimusic-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'bilimusic-local-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ])
 
@@ -393,7 +396,7 @@ function getTrayHtml() {
 function secureAuxiliaryHtml(html: string): string {
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map(match => "'sha256-" + createHash('sha256').update(match[1]).digest('base64') + "'").join(' ')
-  return html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'">`)
+  return html.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; img-src https: data: bilimusic-local-audio:; base-uri 'none'; form-action 'none'">`)
 }
 
 function createTrayWindow() {
@@ -1097,6 +1100,7 @@ app.whenReady().then(async () => {
   registerLyricsApiHandlers()
   registerWebdavHandlers()
   registerPlaylistImportHandlers()
+  registerLocalMusicHandlers(() => mainWindow)
   // 更新模块须在创建窗口前初始化：bootReconcile 先定下生效的渲染层根目录，供 app:// 加载
   initUpdates({
     window: () => mainWindow,

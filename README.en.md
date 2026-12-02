@@ -22,6 +22,20 @@
   </p>
 </div>
 
+## v1.1.0 · Local library and lyrics fixes
+
+- Read actual duration, title, artist, album and embedded artwork. Keep durations visible in narrow windows instead of hiding the time column.
+- Prefer matching `.lrc` sidecars and embedded lyrics, then use QQ Music and LRCLIB. Show the source and offer manual matching and retry after failures.
+- Search title, artist and album together; filter audio formats; sort by title, artist, album or duration. Large lists render incrementally while Play All queues the complete filtered collection.
+- Improve light/dark layouts, loading and empty states, primary-action contrast and missing-artwork placeholders.
+
+**Update:** [Download v1.1.0](https://github.com/Withnoidea/BiliMusic/releases/tag/v1.1.0), available as a Windows x64 installer and portable ZIP. This version adds main-process APIs and an audio metadata dependency: older versions need the **full application update**, not a renderer-only OTA. Exit the old application first; extract portable builds into a new folder.
+
+<p align="center"><img src="./docs/screenshots/06-local-library.png" alt="Local library with actual durations, search, sort and format filters" width="90%" /></p>
+<p align="center"><img src="./docs/screenshots/07-local-lyrics.png" alt="Offline synchronized LRC lyrics with source, retry and matching controls" width="90%" /></p>
+
+Online lyric availability depends on metadata, provider coverage and network access. See [local-library implementation and validation notes](docs/LOCAL_MUSIC_IMPROVEMENTS.md) and [release guidance](docs/RELEASING.md).
+
 <br />
 
 <div align="center">

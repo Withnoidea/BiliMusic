@@ -276,12 +276,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await fadeVolume(audio!, 0, audio!.paused ? 1 : 150)
         if (controller.signal.aborted) return
         audio!.pause()
-        const local = !forceOnline ? await getLocalAudio(track) : null
+        const local = track.isLocal
+          ? track.localAudioUrl || await getLocalAudio(track)
+          : !forceOnline ? await getLocalAudio(track) : null
+        if (track.isLocal && !local) throw new Error('本地音频文件已不可用')
         const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
         const source = local ? { audioUrl: local, duration: track.duration, coverUrl: track.coverUrl } : await extractAudio(track.bvid || track.id, fallback)
         if (controller.signal.aborted) return
         localSource = Boolean(local)
-        audio!.src = source.audioUrl
+        const audioUrl = !local && window.electronAPI?.biliApi?.streamAudio
+          ? await window.electronAPI.biliApi.streamAudio(source.audioUrl)
+          : source.audioUrl
+        if (controller.signal.aborted) return
+        audio!.src = audioUrl
         audio!.load()
         await waitForMetadata(audio!, controller.signal)
         if (controller.signal.aborted) return
@@ -302,14 +309,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (controller.signal.aborted) return
-        if (attempts < 2 && !(error instanceof DOMException && error.name === 'NotAllowedError')) {
+        if (!track.isLocal && attempts < 2 && !(error instanceof DOMException && error.name === 'NotAllowedError')) {
           attempts++
           busy = false
           await load(position, true)
           return
         }
         setIsPlaying(false)
-        showToast(navigator.onLine ? '暂时无法播放，点击播放可重新连接' : '当前离线，未找到完整的本地音轨')
+        showToast(track.isLocal ? '本地音乐无法读取，请检查文件是否存在及格式是否受支持' : navigator.onLine ? '暂时无法播放，点击播放可重新连接' : '当前离线，未找到完整的本地音轨')
       } finally {
         busy = false
         if (!controller.signal.aborted) setLoadingAudio(false)
@@ -318,6 +325,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const recover = () => {
       if (busy || controller.signal.aborted) return
       save()
+      if (track.isLocal) {
+        setLoadingAudio(false); setIsPlaying(false); audio.pause()
+        showToast('本地音乐无法读取，请检查文件是否存在及格式是否受支持')
+        return
+      }
       if (attempts >= 2) { setLoadingAudio(false); setIsPlaying(false); audio.pause(); showToast('音频连接中断，点击播放重试'); return }
       attempts++
       void load(audio.currentTime || progressRef.current, localSource)

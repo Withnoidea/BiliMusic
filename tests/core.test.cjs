@@ -9,7 +9,7 @@ const { readFileSync } = require('node:fs')
 function load(file, mocks = {}) {
   const source = ts.transpileModule(readFileSync(path.resolve(file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
   const exports = {}
-  const context = { exports, require: name => mocks[name] || require(name), console, Buffer, URL, Response, AbortController, AbortSignal, DOMException, performance, setTimeout, clearTimeout, setInterval, clearInterval, process, ...mocks.globals }
+  const context = { exports, require: name => mocks[name] || require(name), console, Buffer, URL, Headers, Response, AbortController, AbortSignal, DOMException, performance, setTimeout, clearTimeout, setInterval, clearInterval, process, ...mocks.globals }
   vm.runInNewContext(source, context, { filename: file })
   return exports
 }
@@ -21,8 +21,10 @@ test('path boundaries, trusted IPC and CDN allowlist', async () => {
   assert.doesNotThrow(() => security.assertTrustedSender(trusted))
   assert.throws(() => security.assertTrustedSender({ senderFrame: { url: 'https://evil.example' } }))
   for (const name of ['../bad.m4a', 'a\\b.m4a', 'c:evil.m4a', 'CON.m4a', 'song.exe', 'bad\0.m4a']) assert.throws(() => security.validateAudioFilename(name))
-  for (const url of ['http://a.bilivideo.com/a', 'https://a.bilivideo.com.evil.test/a', 'https://127.0.0.1/a', 'file:///secret', 'https://user:pass@a.bilivideo.com/a']) assert.throws(() => security.validateAudioUrl(url))
+  for (const url of ['http://evil.example/a', 'https://a.bilivideo.com.evil.test/a', 'https://127.0.0.1/a', 'file:///secret', 'https://user:pass@a.bilivideo.com/a']) assert.throws(() => security.validateAudioUrl(url))
   assert.equal(security.validateAudioUrl('https://cn-test.bilivideo.com/audio'), 'https://cn-test.bilivideo.com/audio')
+  assert.equal(security.validateAudioUrl('http://upos-sz-mirrorali.bilivideo.com/audio'), 'https://upos-sz-mirrorali.bilivideo.com/audio')
+  assert.equal(security.validateAudioUrl('https://bilivideo.com/audio'), 'https://bilivideo.com/audio')
   const defaultDir = await security.downloadDirectory()
   const custom = path.join(root, 'custom')
   await fs.mkdir(custom)
@@ -42,9 +44,17 @@ test('streaming download, range playback, integrity checks and bounded concurren
   const handlers = new Map(), protocols = new Map(), progress = []
   const body = Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypM4A '), Buffer.alloc(4096, 7)])
   let network = 0, peak = 0, calls = 0
-  const electron = { app: { getPath: () => root }, ipcMain: { handle: (name, callback) => handlers.set(name, callback) }, protocol: { handle: (name, callback) => protocols.set(name, callback) }, net: { fetch: async url => {
+  let startSlowRequest
+  const slowRequestStarted = new Promise(resolve => { startSlowRequest = resolve })
+  const requests = []
+  const electron = { app: { getPath: () => root }, ipcMain: { handle: (name, callback) => handlers.set(name, callback) }, protocol: { handle: (name, callback) => protocols.set(name, callback) }, net: { fetch: async (url, options = {}) => {
+    requests.push({ url, options })
     calls++
     if (url.includes('/redirect')) return new Response(null, { status: 302, headers: { location: 'https://evil.example/private' } })
+    if (url.includes('/slow')) {
+      startSlowRequest()
+      return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true }))
+    }
     network++; peak = Math.max(peak, network)
     await new Promise(resolve => setTimeout(resolve, 20))
     network--
@@ -54,7 +64,8 @@ test('streaming download, range playback, integrity checks and bounded concurren
   load('electron/downloads.ts', { electron, './security': security, './transcode': load('electron/transcode.ts', { electron }) }).registerDownloadHandlers()
   const event = { ...trusted, sender: { isDestroyed: () => false, send: (_name, data) => progress.push(data) } }
   const invoke = (name, ...args) => handlers.get('bili:' + name)(event, ...args)
-  const result = await invoke('downloadAudio', 'https://test.bilivideo.com/a', 'track.m4a')
+  const result = await invoke('downloadAudio', 'http://test.bilivideo.com/a', 'track.m4a')
+  assert.equal(requests[0].url, 'https://test.bilivideo.com/a')
   assert.equal(result.size, body.length)
   assert.equal(progress.at(-1).percent, 100)
   const local = await invoke('localAudio', 'track.m4a', undefined, body.length)
@@ -65,6 +76,17 @@ test('streaming download, range playback, integrity checks and bounded concurren
   assert.equal(response.headers.get('content-range'), `bytes 20-29/${body.length}`)
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), body.subarray(20, 30))
   assert.equal(calls, beforePlayback, 'local playback must make no network request')
+  const streamUrl = await invoke('streamAudio', 'http://test.bilivideo.com/stream')
+  assert.ok(streamUrl.startsWith('bilimusic-stream://remote/'))
+  const streamed = await protocols.get('bilimusic-stream')(new Request(streamUrl, { headers: { range: 'bytes=10-19' } }))
+  assert.equal(streamed.status, 200)
+  assert.equal(requests.at(-1).url, 'https://test.bilivideo.com/stream')
+  assert.equal(requests.at(-1).options.headers.Referer, 'https://www.bilibili.com')
+  assert.equal(requests.at(-1).options.headers.Range, 'bytes=10-19')
+  assert.deepEqual(Buffer.from(await streamed.arrayBuffer()), body)
+  const rejectedUrl = await invoke('streamAudio', 'https://test.bilivideo.com/redirect')
+  const rejectedStream = await protocols.get('bilimusic-stream')(new Request(rejectedUrl))
+  assert.equal(rejectedStream.status, 502, 'stream redirects cannot escape the trusted CDN allowlist')
   const invalid = await protocols.get('bilimusic-audio')(new Request(local, { headers: { range: 'bytes=999999-' } }))
   assert.equal(invalid.status, 416)
   await fs.writeFile(result.filePath, Buffer.alloc(body.length, 8))
@@ -72,6 +94,12 @@ test('streaming download, range playback, integrity checks and bounded concurren
   await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/truncated', 'partial.m4a'))
   assert.equal((await fs.readdir(path.dirname(result.filePath))).some(name => name.endsWith('.part')), false)
   await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/redirect', 'redirect.m4a'))
+  const cancelled = invoke('downloadAudio', 'https://test.bilivideo.com/slow', 'cancelled.m4a')
+  await slowRequestStarted
+  assert.equal(await invoke('cancelDownloadAudio', 'cancelled.m4a'), true)
+  await assert.rejects(cancelled, /aborted/)
+  assert.equal(await invoke('cancelDownloadAudio', 'cancelled.m4a'), false)
+  assert.equal((await fs.readdir(path.dirname(result.filePath))).some(name => name.includes('cancelled.m4a') || name.endsWith('.part')), false)
   await Promise.all([1,2,3,4,5].map(i => invoke('downloadAudio', 'https://test.bilivideo.com/a', `queue-${i}.m4a`)))
   assert.ok(peak <= 2)
   assert.equal(await invoke('localAudio', 'missing.m4a'), null)

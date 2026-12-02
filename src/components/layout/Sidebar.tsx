@@ -7,6 +7,7 @@ import {
   Heart,
   ListMusic,
   Download,
+  Music2,
   Settings,
   Search,
   User,
@@ -41,6 +42,7 @@ const menuGroups: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { icon: Clock, label: '最近播放', path: '/recent' },
       { icon: Heart, label: '我喜欢', path: '/favorites' },
+      { icon: Music2, label: '本地音乐', path: '/local-music' },
       { icon: Download, label: '本地下载', path: '/downloads' },
     ],
   },

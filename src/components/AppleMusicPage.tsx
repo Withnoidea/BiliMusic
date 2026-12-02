@@ -151,6 +151,7 @@ export function TrackListRow({
   return (
     <motion.div
       className={`am-track-row ${isCurrent ? 'is-current' : ''}`}
+      aria-current={isCurrent ? 'true' : undefined}
       onClick={onPlay}
       whileHover={{ y: -1 }}
       whileTap={{ scale: 0.995 }}
@@ -163,14 +164,15 @@ export function TrackListRow({
       )}
       {leading && <div className="am-track-row__leading">{leading}</div>}
       <div className="am-track-row__cover">
-        {track.coverUrl ? <img src={track.coverUrl} alt="" loading="lazy" /> : <CoverFallback />}
-        <span><Play size={16} fill="currentColor" /></span>
+        <CoverFallback />
+        {track.coverUrl && <img src={track.coverUrl} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden' }} onLoad={event => { event.currentTarget.style.visibility = 'visible' }} />}
+        <button type="button" aria-label={`播放 ${track.title}`} onClick={event => { event.stopPropagation(); onPlay() }}><Play size={16} fill="currentColor" /></button>
       </div>
       <div className="am-track-row__main">
-        <h3>{track.title}</h3>
-        <p>{track.artist}</p>
+        <h3 title={track.title}>{track.title}</h3>
+        <p title={[track.artist, track.isLocal ? track.album : ''].filter(Boolean).join(' · ')}>{track.artist}{track.isLocal && track.album ? ` · ${track.album}` : ''}</p>
       </div>
-      <span className="am-track-row__duration">{formatDuration(track.duration)}</span>
+      <span className="am-track-row__duration" title={track.duration > 0 ? `时长 ${formatDuration(track.duration)}` : '暂未识别时长'}>{formatDuration(track.duration)}</span>
       <div className="am-track-row__actions">
         {extra || <TrackActions track={track} size={15} />}
       </div>
