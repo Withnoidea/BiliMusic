@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   X,
@@ -29,6 +29,23 @@ export default function PlayQueue({ open, onClose }: { open: boolean; onClose: (
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const timer = setTimeout(() => panelRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true }), 50)
+    const keydown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
+      if (event.key === 'Escape') { event.preventDefault(); onClose() }
+      if (event.key === 'Tab') {
+        const elements = [...(panelRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') || [])]
+        const next = elements.indexOf(document.activeElement as HTMLElement) + (event.shiftKey ? -1 : 1)
+        if (next < 0 || next >= elements.length) { event.preventDefault(); (event.shiftKey ? elements.at(-1) : elements[0])?.focus() }
+      }
+    }
+    document.addEventListener('keydown', keydown)
+    return () => { clearTimeout(timer); document.removeEventListener('keydown', keydown); if (previous?.isConnected) previous.focus({ preventScroll: true }) }
+  }, [open, onClose])
 
   const queue = player.queue
   const currentId = player.currentTrack?.id
@@ -92,6 +109,10 @@ export default function PlayQueue({ open, onClose }: { open: boolean; onClose: (
           />
 
           <motion.div
+            ref={panelRef}
+            role='dialog'
+            aria-label='播放队列'
+            className='play-queue-panel'
             initial={{ opacity: 0, y: 22, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.96 }}
@@ -336,6 +357,10 @@ function QueueRow({
         onDrop()
       }}
       onDragEnd={onDragEnd}
+      tabIndex={0}
+      role='button'
+      aria-label={`${selecting ? '选择' : '播放'} ${track.title}`}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (event.target === event.currentTarget) { if (selecting) onSelect(); else onPlay() } } }}
       onClick={selecting ? onSelect : onPlay}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}

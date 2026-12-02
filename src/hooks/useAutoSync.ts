@@ -1,51 +1,76 @@
 import { useEffect } from 'react'
-import { isSyncing, runSync, WEBDAV_CONFIGURED_EVENT } from '@/utils/sync'
-import { FAVORITES_CHANGED_EVENT, PLAYLISTS_CHANGED_EVENT } from '@/utils/storage'
+import { isApplyingSync, isSyncing, runSync, SYNC_STATE_EVENT, WEBDAV_CONFIGURED_EVENT } from '@/utils/sync'
+import { FAVORITES_CHANGED_EVENT, PLAYLISTS_CHANGED_EVENT, SETTINGS_CHANGED_EVENT } from '@/utils/storage'
+import { clearCloudLibrary, watchCloudTransfers } from '@/services/cloudSync'
+import { LYRIC_LIBRARY_EVENT } from '@/utils/lyricLibrary'
 
 const DEBOUNCE = 5000
 const PERIODIC = 15 * 60 * 1000
-const STARTUP_DELAY = 3000
 
-// 自动同步：启动一次 + 歌单/收藏改动防抖 + 周期兜底。仅在已配置 WebDAV 时启用。
-// 防回环关键：同步自身写入会触发 CHANGED 事件，isSyncing() 时一律忽略，否则无限循环。
 export function useAutoSync(): void {
   useEffect(() => {
-    const api = window.electronAPI
-    if (!api?.getWebdavConfig || !api?.webdavGet) return
-
+    const api = window.electronAPI?.cloudSync
+    if (!api) return
+    let disposed = false
     let configured = false
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null
-    let periodicTimer: ReturnType<typeof setInterval> | null = null
-
-    const sync = () => {
-      if (configured && !isSyncing()) void runSync()
+    let dirty = false
+    let audioDirty = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const sync = async () => {
+      if (disposed || !configured || !navigator.onLine) return
+      if (isSyncing()) { dirty = true; return }
+      dirty = false
+      if ((await api.getTransfer().catch(() => ({ running: true }))).running) { dirty = true; schedule(); return }
+      const result = await runSync()
+      if (!result.ok) { dirty = true; localStorage.setItem('bilimusic_cloud_sync_pending', 'true'); clearTimeout(timer); timer = setTimeout(() => void sync(), 60000) }
+      else { audioDirty = false; localStorage.removeItem('bilimusic_cloud_sync_pending') }
     }
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(() => void sync(), DEBOUNCE) }
     const onChange = () => {
-      if (!configured || isSyncing()) return // 忽略同步自身写入触发的变更
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(sync, DEBOUNCE)
+      if (!configured || isApplyingSync()) return
+      dirty = true
+      if (!isSyncing()) schedule()
     }
-    const enable = () => {
-      if (configured) return
-      configured = true
-      setTimeout(sync, STARTUP_DELAY) // 启动后延迟同步，避开启动高峰
-      if (!periodicTimer) periodicTimer = setInterval(sync, PERIODIC)
+    const onDownload = () => {
+      if (!configured) return
+      audioDirty = true
+      dirty = true
+      localStorage.setItem('bilimusic_cloud_sync_pending', 'true')
+      schedule()
     }
-
-    api.getWebdavConfig().then((c) => {
-      if (c?.configured) enable()
-    })
-
+    const onState = () => { if (dirty && !isSyncing()) schedule() }
+    const onConfigured = () => {
+      clearCloudLibrary()
+      void api.getConfig().then(value => {
+        if (disposed) return
+        configured = value.configured
+        clearTimeout(timer)
+        if (configured) { audioDirty = true; schedule() }
+      }).catch(() => {})
+    }
+    const unsubscribe = api.onProgress(state => { if (!state.running && audioDirty) schedule() })
+    const unwatch = watchCloudTransfers()
+    onConfigured()
+    const periodic = setInterval(() => { if (configured) void sync() }, PERIODIC)
     window.addEventListener(PLAYLISTS_CHANGED_EVENT, onChange)
     window.addEventListener(FAVORITES_CHANGED_EVENT, onChange)
-    window.addEventListener(WEBDAV_CONFIGURED_EVENT, enable) // Settings 保存配置后实时启用
-
+    window.addEventListener(SYNC_STATE_EVENT, onState)
+    window.addEventListener(WEBDAV_CONFIGURED_EVENT, onConfigured)
+    window.addEventListener('bilimusic_downloads_changed', onDownload)
+    window.addEventListener(SETTINGS_CHANGED_EVENT, onDownload)
+    window.addEventListener(LYRIC_LIBRARY_EVENT, onChange)
+    window.addEventListener('online', onDownload)
     return () => {
-      if (debounceTimer) clearTimeout(debounceTimer)
-      if (periodicTimer) clearInterval(periodicTimer)
+      disposed = true
+      clearTimeout(timer); clearInterval(periodic); unsubscribe(); unwatch()
       window.removeEventListener(PLAYLISTS_CHANGED_EVENT, onChange)
       window.removeEventListener(FAVORITES_CHANGED_EVENT, onChange)
-      window.removeEventListener(WEBDAV_CONFIGURED_EVENT, enable)
+      window.removeEventListener(SYNC_STATE_EVENT, onState)
+      window.removeEventListener(WEBDAV_CONFIGURED_EVENT, onConfigured)
+      window.removeEventListener('bilimusic_downloads_changed', onDownload)
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, onDownload)
+      window.removeEventListener(LYRIC_LIBRARY_EVENT, onChange)
+      window.removeEventListener('online', onDownload)
     }
   }, [])
 }

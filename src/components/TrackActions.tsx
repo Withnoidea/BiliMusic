@@ -31,7 +31,7 @@ export default function TrackActions({ track, size = 16 }: { track: Track; size?
         color={queued ? 'var(--color-muted)' : undefined}
       />
       <ActionButton title="下载音轨" onClick={() => {
-        player.showToast('已加入下载队列，可在下载中心查看进度')
+        player.showToast('已加入下载队列，可在本地音乐的“下载任务”中查看进度')
         void downloadSingleTrack(track).catch(error => player.showToast(friendlyDownloadError(error)))
       }} icon={<Download size={size} />} />
       <AddToPlaylistButton track={track} size={size} />

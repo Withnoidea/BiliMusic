@@ -1,4 +1,6 @@
 import type { Track } from '@/types'
+import type { RecommendationOrigin } from '@/types/musicCatalog'
+import { getChartMusicFeed } from './chartRecommendations'
 import { parseDuration } from '@/utils/duration'
 import * as rendererApi from '@/services/bilibiliApi'
 /**
@@ -65,6 +67,7 @@ export interface VideoInfo {
   desc: string
   tags?: string
   musicCategory?: boolean
+  recommendation?: RecommendationOrigin
   album?: string
   pic: string
   ownerName: string
@@ -158,10 +161,11 @@ export async function getVideoComments(
 export async function extractAudio(
   bvid: string,
   fallback?: { aid?: string | number; cid?: string | number },
+  quality: import('@/utils/audioQuality').AudioQuality = '高品质',
 ): Promise<TrackSource> {
   // 共用 API 适配器：桌面环境的鉴权由主进程网关代持。
   const { extractAudioFromVideo } = rendererApi
-  return extractAudioFromVideo(bvid, fallback)
+  return extractAudioFromVideo(bvid, fallback, quality)
 }
 
 // ===== 下载音频 =====
@@ -461,9 +465,6 @@ const MUSIC_REGIONS = new Set([3, 28, 29, 30, 31, 59, 130, 193, 243, 244, 265, 2
 const MUSIC_BLACKLIST = /教程|开箱|评测|解说|伴奏分享|教学|求谱|乐理|聊天|访谈|直播回放|直播录像|全程回放|reaction|乐评|盘点|音乐分析|歌曲解析/i
 const MUSIC_WHITELIST = /\b(?:MV|Cover|Official|Live)\b|翻唱|单曲|原创|现场|原唱|演唱|演奏|纯音乐|歌曲|新歌|音乐剧|主题曲|插曲|片尾曲|片头曲|电音|摇滚|民谣|国风|古风|\b(?:OST|OP|ED)\b/i
 const MUSIC_SIGNAL = /\b(?:MV|Cover|OST)\b|翻唱|单曲|歌曲|演唱|演奏|纯音乐|主题曲|插曲|片尾曲|片头曲|原创音乐|电音|摇滚|民谣/i
-const MUSIC_TAGS = ['ACG 动漫歌曲', '华语流行 单曲', '摇滚 现场', '电音 Official', '古风 原创', '日语 翻唱', '粤语 经典歌曲', '民谣 Live', '纯音乐 演奏', '华语 MV']
-const tagPages = new Map<string, number>()
-let dynamicOffset = ''
 const stripMarkup = (value: string) => (value || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
 
 export function musicScore(video: VideoInfo): number {
@@ -490,44 +491,8 @@ export interface MusicFeedOptions {
   seenTrackIds: ReadonlySet<string>
   recentTracks?: Track[]
   limit?: number
-}
-
-async function searchMusicTag(keyword: string, seed: number): Promise<VideoInfo[]> {
-  const page = tagPages.get(keyword) ?? (1 + seed % 5)
-  tagPages.set(keyword, page + 1)
-  const orders = ['totalrank', 'pubdate', 'click'] as const
-  const data = await rendererApi.searchVideo(keyword, page, 50, { order: orders[seed % orders.length] })
-  // Exhausted keyword pages wrap only after the server says so; the seen set
-  // still prevents previously displayed IDs from being admitted again.
-  if (data.numPages && page >= data.numPages) tagPages.set(keyword, 1)
-  return (data.result || []).map(v => ({
-    bvid: v.bvid, aid: v.aid, title: v.title, desc: v.description || '', tags: v.tag, musicCategory: true,
-    pic: normalizePic(v.pic), ownerName: v.author, ownerMid: 0, duration: parseDuration(v.duration), cid: 0,
-    stat: { view: v.play || 0, like: 0, favorite: 0 },
-  }))
-}
-
-async function musicDynamics(): Promise<VideoInfo[]> {
-  const data = await rendererApi.getMusicDynamics(dynamicOffset)
-  dynamicOffset = data.offset || ''
-  return (data.items || []).flatMap(item => {
-    const archive = item.modules?.module_dynamic?.major?.archive
-    const author = item.modules?.module_author
-    return archive ? [{
-      bvid: archive.bvid, aid: archive.aid || 0, title: archive.title, desc: archive.desc || '',
-      pic: normalizePic(archive.cover), ownerName: author?.name || '', ownerMid: author?.mid || 0,
-      duration: parseDuration(archive.duration_text), cid: 0, stat: { view: 0, like: 0, favorite: 0 },
-    }] : []
-  })
-}
-
-async function freshMusic(): Promise<VideoInfo[]> {
-  const sources = await Promise.allSettled([getNewSongs(), getMusicCenterRank(12)])
-  return sources.flatMap(source => source.status === 'fulfilled' ? source.value.map(song => ({
-    bvid: song.bvid, aid: Number(song.aid) || 0, cid: Number(song.cid) || 0, title: song.title, desc: '',
-    musicCategory: true, album: song.album, pic: song.coverUrl, ownerName: song.artist, ownerMid: 0,
-    duration: parseDuration(song.duration), stat: { view: 0, like: 0, favorite: 0 },
-  })) : [])
+  chartId?: string
+  signal?: AbortSignal
 }
 
 /** Interleave ranked sources so a large search pool cannot bury personalization. */
@@ -548,32 +513,5 @@ export function mixMusicPools(pools: VideoInfo[][], seen: ReadonlySet<string>, l
 }
 
 export async function getMusicFeed(options: MusicFeedOptions): Promise<VideoInfo[]> {
-  const seed = Math.abs(Math.floor(options.seed)) % 1000000
-  const limit = Math.max(1, Math.min(40, options.limit || 21))
-  const recent = (options.recentTracks || []).filter(track => track.bvid).slice(0, 10)
-  const anchor = recent[seed % Math.max(1, recent.length)]
-  const requests: Promise<VideoInfo[]>[] = [
-    searchMusicTag(MUSIC_TAGS[seed % MUSIC_TAGS.length], seed),
-    getMusicRanking({ source: 'latest', page: 1 + seed % 30, pageSize: 50 }),
-  ]
-  if (options.mode === 'recommend') {
-    requests.unshift(getRecommendVideos(30, seed))
-    requests.push(freshMusic(), musicDynamics())
-    if (anchor) requests.push(rendererApi.getRelatedVideos(anchor.bvid).then(videos => videos.map(feedVideo)))
-  }
-  const settled = await Promise.allSettled(requests)
-  const pools = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-  let result = mixMusicPools(pools, options.seenTrackIds, limit)
-  // Bounded replenishment from different genres and deeper pages, never replay
-  // old songs or relax the song filter just to fill the screen.
-  for (let round = 1; result.length < limit && round <= 3; round++) {
-    const extra = await Promise.allSettled([1, 2].map(offset => {
-      const cursor = seed + round * 2 + offset
-      return searchMusicTag(MUSIC_TAGS[cursor % MUSIC_TAGS.length], cursor)
-    }))
-    pools.push(...extra.flatMap(item => item.status === 'fulfilled' ? [item.value] : []))
-    result = mixMusicPools(pools, options.seenTrackIds, limit)
-  }
-  if (!result.length) throw new Error('暂未找到未展示过的合格歌曲，请再次换一换或稍后重试')
-  return result
+  return getChartMusicFeed(options)
 }

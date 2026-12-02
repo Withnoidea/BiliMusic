@@ -5,8 +5,10 @@ import { usePlayer } from '@/contexts/PlayerContext'
 import { downloadTracks, downloadSingleTrack, isTrackDownloaded } from '@/services/downloadManager'
 import { useImport } from '@/contexts/ImportContext'
 import AddToPlaylistButton from '@/components/AddToPlaylistButton'
+import { CreatePlaylistDialog } from '@/components/layout/Sidebar'
 import {
   EmptyLibrary,
+  ActionButton,
   MusicHero,
   MusicPageShell,
   MusicSection,
@@ -15,6 +17,7 @@ import {
 } from '@/components/AppleMusicPage'
 import {
   deletePlaylist,
+  createPlaylist,
   getPlaylist,
   loadPlaylists,
   PLAYLISTS_CHANGED_EVENT,
@@ -32,6 +35,8 @@ export default function Playlists() {
 
 function PlaylistOverview() {
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists())
+  const [creating, setCreating] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     const sync = () => setPlaylists(loadPlaylists())
@@ -48,9 +53,11 @@ function PlaylistOverview() {
   return (
     <MusicPageShell>
       <MusicHero
+        compact
         eyebrow="All Playlists"
         title="所有歌单"
-        subtitle={playlists.length ? `你创建了 ${playlists.length} 个歌单。` : '点击侧边栏播放列表右侧的 +，创建第一个歌单。'}
+        subtitle={playlists.length ? `你创建了 ${playlists.length} 个歌单。` : '把本地、云端和喜欢的音乐整理在一起。'}
+        action={<><ActionButton onClick={() => setCreating(true)}>新建歌单</ActionButton><button className='local-library__folder-button' onClick={() => navigate('/import')}>导入歌单</button></>}
         image={heroImage}
         tone="purple"
       />
@@ -66,6 +73,7 @@ function PlaylistOverview() {
           </div>
         </MusicSection>
       )}
+      {creating && <CreatePlaylistDialog onClose={() => setCreating(false)} onCreate={input => { const playlist = createPlaylist(input); setCreating(false); navigate('/playlists/' + playlist.id) }} />}
     </MusicPageShell>
   )
 }

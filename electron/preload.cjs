@@ -71,7 +71,14 @@ const lyricsApi = {
 }
 
 const localMusic = {
-  list: () => ipcRenderer.invoke('local-music:list'),
+  list: (nameSource, downloads, force) => ipcRenderer.invoke('local-music:list', nameSource, downloads, force),
+  addFolder: () => ipcRenderer.invoke('local-music:add-folder'),
+  removeFolder: (folder) => ipcRenderer.invoke('local-music:remove-folder', folder),
+  replaceFolder: (folder) => ipcRenderer.invoke('local-music:replace-folder', folder),
+  setDisplay: (id, title, artist) => ipcRenderer.invoke('local-music:set-display', id, title, artist),
+  showFile: (id) => ipcRenderer.invoke('local-music:show-file', id),
+  audioUrl: (id) => ipcRenderer.invoke('local-music:audio-url', id),
+  onChanged: (callback) => { const listener = () => callback(); ipcRenderer.on('local-music:changed', listener); return () => ipcRenderer.removeListener('local-music:changed', listener) },
   selectFolder: (defaultPath) => ipcRenderer.invoke('local-music:select-folder', defaultPath),
   getLyrics: (trackId) => ipcRenderer.invoke('local-music:get-lyrics', trackId),
 }
@@ -100,6 +107,26 @@ const desktopLyrics = {
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  cloudSync: {
+    getConfig: () => ipcRenderer.invoke('cloud:get-config'),
+    configure: (input) => ipcRenderer.invoke('cloud:configure', input),
+    clear: () => ipcRenderer.invoke('cloud:clear'),
+    selectFolder: () => ipcRenderer.invoke('cloud:select-folder'),
+    test: () => ipcRenderer.invoke('cloud:test'),
+    get: (key) => ipcRenderer.invoke('cloud:get', key),
+    put: (key, content, condition) => ipcRenderer.invoke('cloud:put', key, content, condition),
+    list: () => ipcRenderer.invoke('cloud:list'),
+    audioUrl: (id) => ipcRenderer.invoke('cloud:audio-url', id),
+    upload: (items) => ipcRenderer.invoke('cloud:upload', items),
+    restore: (id, directory) => ipcRenderer.invoke('cloud:restore', id, directory),
+    cancel: () => ipcRenderer.invoke('cloud:cancel'),
+    getTransfer: () => ipcRenderer.invoke('cloud:get-transfer'),
+    onProgress: (callback) => {
+      const listener = (_event, state) => callback(state)
+      ipcRenderer.on('cloud:progress', listener)
+      return () => ipcRenderer.removeListener('cloud:progress', listener)
+    },
+  },
   minimize: () => ipcRenderer.send('window:minimize'),
   maximize: () => ipcRenderer.send('window:maximize'),
   close: () => ipcRenderer.send('window:close'),
@@ -136,17 +163,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('updater:event', listener)
     return () => ipcRenderer.removeListener('updater:event', listener)
   },
-  configureWebdav: (cfg) => ipcRenderer.invoke('webdav:configure', cfg),
-  getWebdavConfig: () => ipcRenderer.invoke('webdav:get-config'),
-  testWebdav: () => ipcRenderer.invoke('webdav:test'),
-  webdavGet: (relPath) => ipcRenderer.invoke('webdav:get', relPath),
-  webdavPut: (relPath, content, etag) => ipcRenderer.invoke('webdav:put', relPath, content, etag),
-  clearWebdav: () => ipcRenderer.invoke('webdav:clear'),
+  configureWebdav: (cfg) => ipcRenderer.invoke('cloud:configure', { provider: 'webdav', endpoint: cfg.url, username: cfg.username, password: cfg.password, bucket: '', region: 'us-east-1', accessKeyId: '', secretAccessKey: '', folder: '' }),
+  getWebdavConfig: () => ipcRenderer.invoke('cloud:get-config').then(cfg => ({ url: cfg.endpoint, username: cfg.username, configured: cfg.configured })),
+  testWebdav: () => ipcRenderer.invoke('cloud:test'),
+  webdavGet: (relPath) => ipcRenderer.invoke('cloud:get', relPath),
+  webdavPut: (relPath, content, etag) => ipcRenderer.invoke('cloud:put', relPath, content, etag ? { etag } : { createOnly: true }),
+  clearWebdav: () => ipcRenderer.invoke('cloud:clear'),
   platform: process.platform,
   persistentStorage,
   desktopLyrics,
   biliApi,
   lyricsApi,
+  musicCatalog: { charts: () => ipcRenderer.invoke('music-catalog:charts'), artwork: input => ipcRenderer.invoke('music-catalog:artwork', input) },
   localMusic,
   playlistApi,
 })

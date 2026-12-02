@@ -1,5 +1,6 @@
 import { useCoverColor } from '@/hooks/useCoverColor'
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useTrackArtwork } from '@/hooks/useTrackArtwork'
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import {
   Play,
@@ -45,6 +46,7 @@ export default function PlayerBar() {
   const { open } = useNowPlaying()
   const { openAddToPlaylist } = useAddToPlaylist()
   const [queueOpen, setQueueOpen] = useState(false)
+  const closeQueue = useCallback(() => setQueueOpen(false), [])
   const [desktopLyrics, setDesktopLyrics] = useState(loadDesktopLyricsSettings)
   useEffect(() => {
     const sync = () => setDesktopLyrics(loadDesktopLyricsSettings())
@@ -56,7 +58,9 @@ export default function PlayerBar() {
     }
   }, [])
   const trackDuration = duration || player.currentTrack?.duration || 0
-  const ambient = useCoverColor(player.currentTrack?.coverUrl)
+  const artwork = useTrackArtwork(player.currentTrack)
+  const coverUrl = artwork.url
+  const ambient = useCoverColor(coverUrl)
   const remaining = Math.max(trackDuration - progress, 0)
 
   return (
@@ -143,13 +147,16 @@ export default function PlayerBar() {
               position: 'relative',
             }}
           >
-            {player.currentTrack?.coverUrl ? (
+            {coverUrl ? (
               <>
                 <motion.img
                   layoutId="np-cover"
                   transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-                  src={player.currentTrack.coverUrl}
-                  alt={player.currentTrack.title}
+                  src={coverUrl}
+                  alt={player.currentTrack?.title || '专辑封面'}
+                  title={artwork.source ? `专辑封面 · ${artwork.source}` : undefined}
+                  data-artwork-source={artwork.source || 'embedded'}
+                  onError={artwork.onError}
                   loading="eager"
                   decoding="sync"
                   draggable={false}
@@ -183,6 +190,8 @@ export default function PlayerBar() {
           </motion.div>
 
           <div className="player-bar__labels" style={{ minWidth: 0, flex: 1 }}>
+            {player.playbackSource === 'cloud' && <span className="local-audio-badge cloud-audio-badge">云端原音频</span>}
+            {player.currentTrack?.audioQualityLabel && <span className='player-quality' title={player.currentTrack.audioQualityLabel}>{player.currentTrack.audioQualityLabel}</span>}
             {player.playbackSource === 'local' && <span className="local-audio-badge">本地播放</span>}
             {player.currentTrack ? (
               <>
@@ -439,7 +448,7 @@ export default function PlayerBar() {
         </div>
       </div>
 
-      <PlayQueue open={queueOpen} onClose={() => setQueueOpen(false)} />
+      <PlayQueue open={queueOpen} onClose={closeQueue} />
     </motion.div>
   )
 }

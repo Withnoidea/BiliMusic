@@ -1,11 +1,12 @@
 import { shuffledFrom, reconcileShuffle, trackEndAction } from '@/utils/playQueue'
 import { createContext, useContext, useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react'
 import type { Track, RepeatMode } from '@/types'
-import { extractAudio } from '@/services/api'
+import { extractAudio, getMusicFeed } from '@/services/api'
 import { getLocalAudio } from '@/services/downloadManager'
 import { fadeVolume, waitForMetadata, startPlayback, rememberPosition, savedPosition } from '@/services/playback'
 import { addRecentTrack, toggleFavoriteTrack, loadFavoriteTracks } from '@/utils/storage'
 import { useAppSettings } from '@/hooks/useAppSettings'
+import { reconcileLocalMetadata } from '@/utils/localMetadata'
 
 interface PlayerState {
   currentTrack: Track | null
@@ -16,7 +17,7 @@ interface PlayerState {
   isShuffled: boolean
   queue: Track[]
   loadingAudio: boolean
-  playbackSource: 'local' | 'online' | null
+  playbackSource: 'local' | 'online' | 'cloud' | null
 }
 
 interface PlayerActions {
@@ -160,7 +161,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const targetVolumeRef = useRef(volume / 100)
   const seekVersionRef = useRef(0)
   const retryPlaybackRef = useRef<(() => void) | null>(null)
-  const [playbackSource, setPlaybackSource] = useState<'local' | 'online' | null>(null)
+  const [playbackSource, setPlaybackSource] = useState<'local' | 'online' | 'cloud' | null>(null)
+  const recommendationRequest = useRef(0)
+  useEffect(() => { recommendationRequest.current++ }, [currentTrack?.id])
+
+  useEffect(() => {
+    let disposed = false
+    const update = (event: Event) => {
+      const tracks = (event as CustomEvent<Track[]>).detail
+      if (!Array.isArray(tracks)) return
+      const refresh = reconcileLocalMetadata(tracks)
+      setCurrentTrack(current => {
+        if (!current) return current
+        const next = refresh(current)
+        return JSON.stringify(current) === JSON.stringify(next) ? current : next
+      })
+      setQueue(current => {
+        const next = current.map(refresh)
+        return JSON.stringify(current) === JSON.stringify(next) ? current : next
+      })
+    }
+    window.addEventListener('bilimusic:local-library-updated', update)
+    void window.electronAPI?.localMusic?.list(settings.localNameSource).then(library => {
+      if (!disposed) window.dispatchEvent(new CustomEvent('bilimusic:local-library-updated', { detail: library.tracks }))
+    }).catch(() => {})
+    return () => { disposed = true; window.removeEventListener('bilimusic:local-library-updated', update) }
+  }, [settings.localNameSource])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -220,6 +246,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const index = displayQueue.findIndex(track => track.id === currentTrack?.id)
     const action = trackEndAction(repeatMode, settings.autoPlay, displayQueue.length, index)
     if (action === 'stop') {
+      if (settings.autoPlay && settings.recommendAfterQueue && repeatMode === 'none' && index === displayQueue.length - 1) {
+        const request = ++recommendationRequest.current
+        setLoadingAudio(true)
+        void getMusicFeed({ mode: 'discover', seed: Date.now(), seenTrackIds: new Set(displayQueue.map(track => track.id)), limit: 12 }).then(videos => {
+          if (request !== recommendationRequest.current) return
+          const tracks: Track[] = videos.filter(video => !displayQueue.some(track => track.id === video.bvid)).map(video => ({ id: video.bvid, bvid: video.bvid, aid: video.aid, cid: video.cid, title: video.title, artist: video.ownerName, coverUrl: video.pic, duration: video.duration, album: video.album, videoUrl: `https://www.bilibili.com/video/${video.bvid}`, playCount: video.stat?.view || 0, isLiked: false }))
+          if (!tracks.length) throw new Error('暂无新的推荐歌曲')
+          setQueue(previous => [...previous, ...tracks])
+          shouldAutoplayRef.current = true
+          setCurrentTrack(tracks[0]); setProgress(0); setLoadVersion(value => value + 1)
+          showToast('已为你续播推荐音乐')
+        }).catch(() => { if (request === recommendationRequest.current) { setLoadingAudio(false); setIsPlaying(false); showToast('当前列表已播完，暂时无法获取推荐音乐') } })
+        return
+      }
       shouldAutoplayRef.current = false
       audioRef.current?.pause()
       setIsPlaying(false)
@@ -245,7 +285,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setCurrentTrack(displayQueue[action])
     setProgress(0)
     setIsPlaying(true)
-  }, [currentTrack, isShuffled, queue, repeatMode, settings.autoPlay])
+  }, [currentTrack, isShuffled, queue, repeatMode, settings.autoPlay, settings.recommendAfterQueue, showToast])
 
   // One source lifecycle owns retries, listeners and cancellation, preventing late requests from stealing playback.
   useEffect(() => {
@@ -276,15 +316,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await fadeVolume(audio!, 0, audio!.paused ? 1 : 150)
         if (controller.signal.aborted) return
         audio!.pause()
-        const local = track.isLocal
-          ? track.localAudioUrl || await getLocalAudio(track)
-          : !forceOnline ? await getLocalAudio(track) : null
-        if (track.isLocal && !local) throw new Error('本地音频文件已不可用')
+        const local = !forceOnline ? await getLocalAudio(track) || (track.isLocal && /^local-[a-f0-9]{64}$/.test(track.id) ? await window.electronAPI?.localMusic?.audioUrl(track.id).catch(() => null) : null) : null
+        const cloudUrl = !local && track.cloudId ? await window.electronAPI?.cloudSync?.audioUrl(track.cloudId).catch(error => { if (track.isLocal) throw error; return null }) : null
+        if (track.isLocal && !local && !cloudUrl) throw new Error('本地音频文件已不可用；请连接保存该歌曲的云端')
         const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
-        const source = local ? { audioUrl: local, duration: track.duration, coverUrl: track.coverUrl } : await extractAudio(track.bvid || track.id, fallback)
+        const source = local || cloudUrl ? { audioUrl: local || cloudUrl!, duration: track.duration, coverUrl: track.coverUrl, audioQualityLabel: cloudUrl ? '云端原音频' : track.audioFormat || '本地原音频' } : await extractAudio(track.bvid || track.id, fallback, settings.playQuality)
         if (controller.signal.aborted) return
         localSource = Boolean(local)
-        const audioUrl = !local && window.electronAPI?.biliApi?.streamAudio
+        const audioUrl = !local && !cloudUrl && window.electronAPI?.biliApi?.streamAudio
           ? await window.electronAPI.biliApi.streamAudio(source.audioUrl)
           : source.audioUrl
         if (controller.signal.aborted) return
@@ -296,7 +335,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         audio!.currentTime = Math.max(0, Math.min(position, Math.max(0, duration - 0.5)))
         setProgress(audio!.currentTime)
         setDuration(duration)
-        setPlaybackSource(localSource ? 'local' : 'online')
+        setPlaybackSource(localSource ? 'local' : cloudUrl ? 'cloud' : 'online')
         ready = true
         if (shouldAutoplayRef.current) {
           await startPlayback(audio!, controller.signal)
@@ -304,7 +343,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           await fadeVolume(audio!, targetVolumeRef.current)
         }
         if (!controller.signal.aborted) {
-          setCurrentTrack(prev => prev?.id === track.id ? { ...prev, coverUrl: source.coverUrl || track.coverUrl } : prev)
+          setCurrentTrack(prev => prev?.id === track.id ? { ...prev, coverUrl: source.coverUrl || track.coverUrl, audioQualityLabel: source.audioQualityLabel } : prev)
           addRecentTrack({ ...track, coverUrl: source.coverUrl || track.coverUrl })
         }
       } catch (error) {
@@ -325,7 +364,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const recover = () => {
       if (busy || controller.signal.aborted) return
       save()
-      if (track.isLocal) {
+      if (track.isLocal && !track.cloudId) {
         setLoadingAudio(false); setIsPlaying(false); audio.pause()
         showToast('本地音乐无法读取，请检查文件是否存在及格式是否受支持')
         return
@@ -360,7 +399,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeEventListener('ended', save)
       window.removeEventListener('beforeunload', save)
     }
-  }, [currentTrack?.id, currentTrack?.bvid, loadVersion])
+  }, [currentTrack?.id, currentTrack?.bvid, loadVersion, settings.playQuality, currentTrack?.cloudId])
 
   // ended 事件
   useEffect(() => {
@@ -381,12 +420,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [isShuffled, queue])
 
   const pause = useCallback(() => {
+    recommendationRequest.current++
+    setLoadingAudio(false)
     shouldAutoplayRef.current = false
     audioRef.current?.pause()
     setIsPlaying(false)
   }, [])
 
   const togglePlay = useCallback(() => {
+    recommendationRequest.current++
     if (!currentTrack) return
     if (isPlaying) {
       shouldAutoplayRef.current = false

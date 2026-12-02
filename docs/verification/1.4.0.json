@@ -1,0 +1,211 @@
+{
+  "passed": true,
+  "version": "1.4.0",
+  "verifiedAt": "2026-12-02T23:40:59.689Z",
+  "asarSha256": "09d2fa90e2e42fc0d8143807c46f4827a58bc72a46a8195cf3ca78ffa3cd0a2c",
+  "sourceValidation": {
+    "node": "v20.14.0",
+    "unitTests": {
+      "passed": 89,
+      "failed": 0
+    },
+    "eslint": "passed",
+    "typecheck": "passed",
+    "productionBuild": "passed"
+  },
+  "packagedChecks": 100,
+  "packagedSuites": [
+    {
+      "name": "discovery",
+      "passed": true,
+      "testedAt": "2026-12-02T23:37:07.617Z",
+      "checks": [
+        "only verified chart-song matches enter discover, with provider rank and original video attribution",
+        "chart selector uses the selected public source",
+        "recommendation shares session deduplication and never replenishes from generic video feeds",
+        "680px light and dark chart layouts fit the viewport",
+        "local rows prefer embedded covers and decode QQ WebP / NetEase image-jpg covers",
+        "local header uses square artwork without the record rings or colored vertical stripe",
+        "matched artwork appears in the row, player bar and expanded player together",
+        "MP3 download accepts a public catalog cover and embeds album artwork",
+        "cached artwork works after renderer reload without network and original audio bytes remain unchanged"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "polish",
+      "passed": true,
+      "testedAt": "2026-12-02T23:37:20.241Z",
+      "checks": [
+        "repeated settings section navigation preserves document and player geometry",
+        "native tray shadow disabled and transparent corners have zero alpha",
+        "one local music sidebar entry and legacy downloads redirect",
+        "folder and downloaded files merge by canonical file identity",
+        "unavailable download records remain stored and do not create phantom songs",
+        "styled light/dark delete confirmation, Escape cancellation and focus restoration",
+        "Tab focus remains in the dialog",
+        "confirmed deletion preserves favorite records and unrelated folder files",
+        "download task panel remains available inside local music",
+        "680px library has no horizontal overflow",
+        "styled create-playlist dialog submits without native prompts",
+        "styled add-to-playlist dialog updates the selected playlist",
+        "QR login shares the dialog style and Escape dismissal",
+        "playlist overview primary action has at least 4.5:1 contrast in light and dark themes and opens creation dialog"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "local",
+      "passed": true,
+      "testedAt": "2026-12-02T23:37:30.112Z",
+      "checks": [
+        "real metadata duration in every row",
+        "embedded title artist album and artwork",
+        "combined artist and album search",
+        "filtered play-all queue",
+        "audio format filter",
+        "offline sidecar LRC",
+        "embedded lyrics",
+        "QQ outage falls back to LRCLIB",
+        "same-track retry after network recovery",
+        "manual lyric selection",
+        "720px and 680px duration visibility",
+        "light and dark themes",
+        "primary action contrast at least 4.5:1",
+        "100-row initial rendering limit",
+        "109-song complete queue",
+        "load-more pagination",
+        "no renderer errors"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "protocol",
+      "passed": true,
+      "testedAt": "2026-12-02T23:37:39.755Z",
+      "checks": [
+        "numeric and conflicting tags use filename; tag preference remains available",
+        "download format note typography, containment and responsive controls",
+        "1280 and 680 pixel light/dark settings",
+        "WebDAV real Basic-auth binary PUT, GET and delete permission probe",
+        "original FLAC/MP3 bytes and SHA256 content deduplication",
+        "verified restore without overwriting original files",
+        "create-only precondition returns 412",
+        "S3 actual HTTP SigV4 independently verified by local server",
+        "S3 original binary upload and library manifest",
+        "authorized cloud client folder writes and exact original bytes",
+        "cloud library and metadata status rendered"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "portable",
+      "passed": true,
+      "testedAt": "2026-12-02T23:37:44.591Z",
+      "checks": [
+        "A full-sync button uploads downloaded original bytes and playlist together",
+        "path-free playlist and content association on a separate B profile",
+        "B playlist cloud streaming, decoded playback, seek and HTTP byte ranges",
+        "B offline-save registers a download and immediately refreshes local music",
+        "B plays local original with cloud server unavailable",
+        "network byte progress observed"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "workspace",
+      "passed": true,
+      "testedAt": "2026-12-02T23:38:18.036Z",
+      "checks": [
+        "standard/high/lossless controls select and decode different source URLs",
+        "one settings category at a time and settings search",
+        "late old search cannot overwrite a newer result",
+        "search query and result survive route navigation",
+        "two folders merge through the actual add-folder dialog",
+        "compact density and batch add-to-playlist",
+        "per-song correction preserves original bytes",
+        "folder relocation preserves stable track identity and corrected metadata",
+        "LRC file import, display and native file export",
+        "queue dialog closes with native Escape",
+        "680px layout fits",
+        "1000/5000 original files scan and bounded first-100 rendering",
+        "no renderer errors"
+      ],
+      "skipped": []
+    },
+    {
+      "name": "regression",
+      "passed": true,
+      "testedAt": "2026-12-02T23:39:18.682Z",
+      "checks": [
+        "delete populated/empty playlist then native mouse navigation on all nine pages",
+        "missing route and externally deleted playlist settle without render loop",
+        "fork-only update endpoints and about/release links",
+        "no-release message, network failure retry and manual download without OTA",
+        "music-only discovery and three disjoint refresh batches",
+        "all PlayerBar Chinese titles, repeat badge/toast and desktop lyrics toggle",
+        "clean mixed recommendations and non-repeating refresh",
+        "full favorites and playlist queues",
+        "sequential next/previous",
+        "shuffle full coverage and history",
+        "QR real HTTP merged headers, double-store persistence and immediate profile refresh",
+        "confirmed QR flush failure retries without upstream re-poll or false expiry",
+        "genuine server expiry still works",
+        "idle lyric preview and long-line ellipsis",
+        "four-edge lyric clamp, no incremental drift, blur/cancel/global release recovery",
+        "production debug switch closed",
+        "no credential bridge",
+        "320kbps MP3 export with title, artist, album and cover",
+        "verified downloaded playback without playUrl",
+        "selected-folder local playback with spaces and apostrophe",
+        "720px responsive layout and metadata legibility",
+        "all three global media shortcuts registered",
+        "error refresh and position recovery",
+        "path boundary rejection",
+        "authorized folder selection and opening",
+        "680px minimum layout",
+        "hidden-window playback controls",
+        "keyboard slider tooltip",
+        "all windows sandboxed and isolated",
+        "no renderer console errors"
+      ],
+      "skipped": []
+    }
+  ],
+  "publicDataProbe": {
+    "checkedAt": "2026-12-02T23:11:13.750Z",
+    "charts": [
+      {
+        "name": "网易云热歌榜",
+        "songs": 80
+      },
+      {
+        "name": "网易云新歌榜",
+        "songs": 80
+      },
+      {
+        "name": "QQ音乐热歌榜",
+        "songs": 80
+      }
+    ],
+    "sampledSongs": 8,
+    "matchedSongs": 6,
+    "artwork": {
+      "source": "qq",
+      "title": "2U (feat. Justin Bieber)",
+      "artist": "David Guetta / Justin Bieber",
+      "decodedImageBytes": 5516
+    },
+    "limitations": []
+  },
+  "packaging": {
+    "compiledAssetsMatched": 29,
+    "portableCriticalFiles": "executable, ASAR and update configuration verified against the directory package",
+    "installerMetadata": "latest.yml SHA-512 and size verified",
+    "minimumShellVersion": "1.4.0"
+  },
+  "limitations": [
+    "Cloud protocols used isolated profiles, generated audio and local WebDAV/S3 services; real third-party cloud accounts were not tested.",
+    "No interactive installer execution or real phone QR scan was performed. Screenshots use controlled test songs."
+  ]
+}

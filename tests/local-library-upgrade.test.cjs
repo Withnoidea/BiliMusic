@@ -17,6 +17,8 @@ function load(file, mocks = {}, globals = {}) {
     exports,
     require: name => {
       if (mocks[name]) return mocks[name]
+      if (name.startsWith('@/')) return load(path.resolve('src', name.slice(2) + '.ts'), mocks, globals)
+      if (name === 'node:fs') return { ...require(name), watch: () => ({ on() {}, close() {} }) }
       if (name === 'music-metadata') return { parseFile: (...args) => import('music-metadata').then(metadata => metadata.parseFile(...args)) }
       if (name.startsWith('.')) {
         const dependency = path.resolve(path.dirname(file), name + '.ts')
@@ -150,7 +152,7 @@ function provider(fetcher) {
 }
 
 const song = { id: 23, name: 'Song', singer: ['Singer'], album: 'Album', mid: '', album_mid: '', duration: 180, image: '' }
-const track = { id: 'local-test', title: 'Song', artist: 'Singer', album: 'Album', duration: 180, isLocal: true, lyricSearchQuery: 'Singer - Song' }
+const track = { id: 'local-' + 'a'.repeat(64), title: 'Song', artist: 'Singer', album: 'Album', duration: 180, isLocal: true, lyricSearchQuery: 'Singer - Song' }
 
 test('QQ lyric search accepts the current data.items envelope and legacy arrays', async () => {
   let legacy = false

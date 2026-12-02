@@ -24,8 +24,9 @@ export function validateMetadata(value: unknown): AudioMetadata {
 
 function coverUrl(value: string): string {
   const url = new URL(value)
+  const allowedHost = ['hdslb.com', 'gtimg.cn', 'music.126.net'].some(host => url.hostname === host || url.hostname.endsWith('.' + host))
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')
-    || !url.hostname.endsWith('.hdslb.com')) throw new Error('不允许的封面地址')
+    || !allowedHost) throw new Error('不允许的封面地址')
   return url.href
 }
 
@@ -45,7 +46,9 @@ async function downloadCover(value: string, file: string, signal?: AbortSignal) 
   const timeout = setTimeout(() => controller.abort(), 30000)
   try {
     for (let hop = 0; hop < 5; hop++) {
-      const response = await net.fetch(url, { credentials: 'omit', redirect: 'manual', signal: controller.signal })
+      const host = new URL(url).hostname
+      const referer = host.endsWith('gtimg.cn') ? 'https://y.qq.com/' : host.endsWith('music.126.net') ? 'https://music.163.com/' : 'https://www.bilibili.com/'
+      const response = await net.fetch(url, { credentials: 'omit', redirect: 'manual', signal: controller.signal, headers: { Referer: referer, Accept: 'image/jpeg,image/png,image/webp' } })
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const next = response.headers.get('location')
         await response.body?.cancel()
@@ -53,7 +56,7 @@ async function downloadCover(value: string, file: string, signal?: AbortSignal) 
         url = coverUrl(new URL(next, url).href)
         continue
       }
-      if (!response.ok || !response.body || !/^image\/(jpeg|png|webp)/i.test(response.headers.get('content-type') || '')) throw new Error('无法下载歌曲封面，请重试')
+      if (!response.ok || !response.body || !/^image\/(?:jpe?g|png|webp)(?:;|$)/i.test(response.headers.get('content-type') || '')) throw new Error('无法下载歌曲封面，请重试')
       const chunks: Uint8Array[] = []
       let size = 0
       const reader = response.body.getReader()

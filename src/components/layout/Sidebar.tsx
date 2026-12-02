@@ -6,14 +6,12 @@ import {
   Clock,
   Heart,
   ListMusic,
-  Download,
   Music2,
   Settings,
   Search,
   User,
   ChevronRight,
   Plus,
-  X,
   ArrowDownToLine,
   type LucideIcon,
 } from 'lucide-react'
@@ -22,6 +20,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { createPlaylist, loadPlaylists, PLAYLISTS_CHANGED_EVENT } from '@/utils/storage'
 import type { Playlist } from '@/types'
+import AppDialog from '@/components/AppDialog'
 
 interface NavItem {
   icon: LucideIcon
@@ -43,7 +42,6 @@ const menuGroups: Array<{ title: string; items: NavItem[] }> = [
       { icon: Clock, label: '最近播放', path: '/recent' },
       { icon: Heart, label: '我喜欢', path: '/favorites' },
       { icon: Music2, label: '本地音乐', path: '/local-music' },
-      { icon: Download, label: '本地下载', path: '/downloads' },
     ],
   },
   {
@@ -74,7 +72,7 @@ export default function Sidebar() {
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists())
   const [creating, setCreating] = useState(false)
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 1100)
-  const collapsed = settings.sidebarState === 'collapsed' || isNarrow
+  const collapsed = settings.sidebarState === 'collapsed' || (settings.sidebarState === 'auto' && isNarrow) || window.innerWidth < 900
 
   useEffect(() => {
     const sync = () => setPlaylists(loadPlaylists())
@@ -336,7 +334,7 @@ export default function Sidebar() {
   )
 }
 
-function CreatePlaylistDialog({
+export function CreatePlaylistDialog({
   onClose,
   onCreate,
 }: {
@@ -353,32 +351,7 @@ function CreatePlaylistDialog({
   }
 
   return (
-    <motion.div
-      className="playlist-dialog-backdrop"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      onMouseDown={onClose}
-    >
-      <motion.div
-        className="playlist-dialog"
-        initial={{ opacity: 0, y: 18, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 18, scale: 0.97 }}
-        transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        <div className="playlist-dialog__head">
-          <div>
-            <p>New Playlist</p>
-            <h2>新建歌单</h2>
-          </div>
-          <button type="button" onClick={onClose} aria-label="关闭">
-            <X size={18} />
-          </button>
-        </div>
-
+    <AppDialog title='新建歌单' description='给喜欢的音乐，一个相聚的地方。' icon={<ListMusic size={21} />} onClose={onClose} footer={<><button type='button' onClick={onClose}>取消</button><button type='button' className='is-primary' onClick={submit} disabled={!trimmedName}>创建歌单</button></>}>
         <label className="playlist-field">
           <span>歌单名</span>
           <input
@@ -387,6 +360,7 @@ function CreatePlaylistDialog({
             onKeyDown={(e) => { if (e.key === 'Enter') submit() }}
             placeholder="例如：深夜循环"
             autoFocus
+            data-autofocus
           />
         </label>
 
@@ -400,12 +374,7 @@ function CreatePlaylistDialog({
           />
         </label>
 
-        <div className="playlist-dialog__actions">
-          <button type="button" onClick={onClose}>取消</button>
-          <button type="button" onClick={submit} disabled={!trimmedName}>创建</button>
-        </div>
-      </motion.div>
-    </motion.div>
+    </AppDialog>
   )
 }
 

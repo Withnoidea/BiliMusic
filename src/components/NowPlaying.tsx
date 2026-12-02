@@ -1,4 +1,5 @@
 import { useCoverColor } from '@/hooks/useCoverColor'
+import { useTrackArtwork } from '@/hooks/useTrackArtwork'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Track } from '@/types'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -15,6 +16,8 @@ import PlayerSlider from '@/components/PlayerSlider'
 import LyricsView from '@/components/LyricsView'
 import type { LyricCandidate } from '@/services/lyrics'
 import { getVideoComments, type VideoComment } from '@/services/api'
+import { setLyricOffset, useLyricOffset } from '@/utils/lyricPreferences'
+import { exportLyricLrc, importLyricLrc } from '@/services/lyrics'
 
 const sliderTheme = {
   ['--track-bg']: 'rgba(255,255,255,0.18)',
@@ -33,9 +36,10 @@ export default function NowPlaying() {
   const { expanded, close } = useNowPlaying()
   const { settings } = useAppSettings()
   const track = player.currentTrack
-  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null)
-  const hasCover = Boolean(track?.coverUrl && track.coverUrl !== failedCoverUrl)
-  const ambient = useCoverColor(track?.coverUrl)
+  const artwork = useTrackArtwork(track)
+  const coverUrl = artwork.url
+  const hasCover = Boolean(coverUrl)
+  const ambient = useCoverColor(coverUrl)
   const lyrics = useLyrics(track, settings.showLyrics && (expanded || Boolean(track?.isLocal)))
   const duration = liveDuration || track?.duration || 0
   const [fullscreen, setFullscreen] = useState(false)
@@ -182,14 +186,14 @@ export default function NowPlaying() {
               <>
                 <motion.div
                   className="now-playing-bg__cover"
-                  style={{ backgroundImage: `url(${track.coverUrl})` }}
+                  style={{ backgroundImage: `url(${coverUrl})` }}
                   initial={{ opacity: 0, scale: 1.12 }}
                   animate={{ opacity: 0.72, scale: [1.16, 1.25, 1.18] }}
                   transition={{ opacity: { duration: 0.8 }, scale: { duration: 22, repeat: Infinity, ease: 'easeInOut' } }}
                 />
                 <motion.div
                   className="now-playing-bg__disc"
-                  style={{ backgroundImage: `url(${track.coverUrl})` }}
+                  style={{ backgroundImage: `url(${coverUrl})` }}
                   animate={{ rotate: player.isPlaying ? 360 : 0 }}
                   transition={{ duration: 34, repeat: player.isPlaying ? Infinity : 0, ease: 'linear' }}
                 />
@@ -259,12 +263,13 @@ export default function NowPlaying() {
                 {hasCover ? <motion.img
                   layoutId="np-cover"
                   className="now-playing-cover"
-                  src={track.coverUrl}
+                  src={coverUrl}
                   alt={track.title}
                   loading="eager"
                   decoding="sync"
                   draggable={false}
-                  onError={() => setFailedCoverUrl(track.coverUrl)}
+                  onError={artwork.onError}
+                  data-artwork-source={artwork.source || 'embedded'}
                   initial={false}
                   animate={{ opacity: 1, scale: 1, rotateX: 0 }}
                   transition={spring}
@@ -273,6 +278,7 @@ export default function NowPlaying() {
 
               <div className="now-playing-meta">
                 <div className="now-playing-title-block">
+                  {artwork.source && <span className='now-playing-artwork-source'>专辑封面 · {artwork.source}</span>}
                   <motion.h1 layoutId="np-title" transition={spring}>{track.title}</motion.h1>
                   <motion.button
                     type="button"
@@ -403,7 +409,7 @@ export default function NowPlaying() {
                 status={commentsStatus}
                 error={commentsError}
                 total={commentsTotal}
-                coverUrl={track.coverUrl}
+                coverUrl={coverUrl}
                 hasMore={comments.length > 0 && comments.length < commentsTotal}
                 loadingMore={commentsLoadingMore}
                 onClose={() => setCommentsOpen(false)}
@@ -529,6 +535,21 @@ function LyricsPanel({
   currentTime: number
 }) {
   const { status, result, error, search, choose, retry } = lyrics
+  const { settings, setAppSettings } = useAppSettings()
+  const offset = useLyricOffset(track.id, track.cloudId)
+  const importInput = useRef<HTMLInputElement>(null)
+  const [fileMessage, setFileMessage] = useState('')
+  const importFile = async (file?: File) => {
+    if (!file) return
+    try { if (file.size > 256 * 1024) throw new Error('歌词文件不能超过 256 KB'); importLyricLrc(track, await file.text()); setFileMessage('歌词已导入，将随云同步保存到其他设备') }
+    catch (error) { setFileMessage(error instanceof Error ? error.message : String(error)) }
+    finally { if (importInput.current) importInput.current.value = '' }
+  }
+  const exportFile = () => {
+    if (!result?.synced) return
+    const url = URL.createObjectURL(new Blob([exportLyricLrc(result, offset)], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a'); link.href = url; link.download = `${track.artist} - ${track.title}.lrc`.replace(/[<>:"/\\|?*]/g, '_'); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<LyricCandidate[]>([])
@@ -590,9 +611,14 @@ function LyricsPanel({
         <span aria-live="polite">{result?.source ? ({ local: '本地 LRC', embedded: '内嵌歌词', lrclib: 'LRCLIB', qq: 'QQ 音乐' }[result.source]) : '歌词'}{result?.synced ? ' · 逐行同步' : ''}</span>
         <div>
           <button type="button" onClick={retry} disabled={status === 'loading'} title="重新自动匹配歌词">重试</button>
+          <button type='button' onClick={() => importInput.current?.click()}>导入 LRC</button>
+          <button type='button' disabled={!result?.synced} onClick={exportFile}>导出 LRC</button>
+          <input ref={importInput} type='file' accept='.lrc,text/plain' hidden aria-label='导入 LRC 歌词文件' onChange={event => void importFile(event.target.files?.[0])} />
           <button type="button" onClick={openSearch} title="搜索并手动选择歌词"><Search size={14} /> 匹配歌词</button>
         </div>
       </div>
+      {fileMessage && <p className='lyrics-file-message' role='status'>{fileMessage}</p>}
+      {result?.synced && <div className='lyrics-panel__timing' role='group' aria-label='歌词时间与字号调整'><span>歌词校准</span><button type='button' aria-label='歌词延后半秒' title='歌词延后 0.5 秒' onClick={() => setLyricOffset(track.id, offset - .5, track.cloudId)}>−0.5s</button><output aria-live='polite'>{offset > 0 ? '+' : ''}{offset.toFixed(1)}s</output><button type='button' aria-label='歌词提前半秒' title='歌词提前 0.5 秒' onClick={() => setLyricOffset(track.id, offset + .5, track.cloudId)}>+0.5s</button><button type='button' onClick={() => setLyricOffset(track.id, 0, track.cloudId)}>复位</button><button type='button' aria-label='缩小歌词字号' onClick={() => setAppSettings({ lyricFontSize: Math.max(20, settings.lyricFontSize - 2) })}>A−</button><button type='button' aria-label='放大歌词字号' onClick={() => setAppSettings({ lyricFontSize: Math.min(44, settings.lyricFontSize + 2) })}>A+</button></div>}
       <div className="lyrics-panel__body">
         {status === 'loading' && (
           <Centered>
@@ -622,7 +648,7 @@ function LyricsPanel({
         {(status === 'ok' || status === 'unsynced') && result && (
           <>
             {status === 'unsynced' && <div className="lyrics-panel__hint">该版本无逐行时间轴，按普通歌词显示</div>}
-            <LyricsView lines={result.lines} currentTime={currentTime} synced={result.synced} onSeek={onSeek} />
+            <LyricsView lines={result.lines} currentTime={currentTime + offset} synced={result.synced} onSeek={time => onSeek(Math.max(0, time - offset))} />
           </>
         )}
       </div>

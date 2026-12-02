@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { Clock, Heart, Music, Play, Trash2 } from 'lucide-react'
 import TrackActions from '@/components/TrackActions'
+import TrackArtwork from '@/components/TrackArtwork'
 import type { Track } from '@/types'
 
 export function MusicPageShell({ children }: { children: React.ReactNode }) {
@@ -23,6 +24,7 @@ export function MusicHero({
   action,
   image,
   tone = 'pink',
+  compact = false,
 }: {
   eyebrow: string
   title: string
@@ -30,9 +32,10 @@ export function MusicHero({
   action?: React.ReactNode
   image?: string
   tone?: 'pink' | 'blue' | 'purple' | 'red'
+  compact?: boolean
 }) {
   return (
-    <section className={`am-hero am-hero--${tone}`}>
+    <section className={`am-hero am-hero--${tone} ${compact ? 'am-hero--compact' : ''}`}>
       {image && <div className="am-hero__image" style={{ backgroundImage: `url(${image})` }} />}
       <div className="am-hero__grain" />
       <div className="am-hero__blob am-hero__blob--a" />
@@ -119,7 +122,8 @@ export function FeaturedTrackCard({
       <div className="am-feature-card__body">
         <div>
           <h3>{track.title}</h3>
-          <p>{track.artist} · {formatCount(track.playCount || 0)}播放</p>
+          <p>{track.artist}{track.playCount ? ` · ${formatCount(track.playCount)}播放` : ''}</p>
+          <ChartSource track={track} />
         </div>
         <TrackActions track={track} size={16} />
       </div>
@@ -139,6 +143,7 @@ export function TrackListRow({
   onPlay,
   leading,
   extra,
+  onContextMenu,
 }: {
   track: Track
   index?: number
@@ -147,11 +152,13 @@ export function TrackListRow({
   onPlay: () => void
   leading?: React.ReactNode
   extra?: React.ReactNode
+  onContextMenu?: (event: React.MouseEvent) => void
 }) {
   return (
     <motion.div
       className={`am-track-row ${isCurrent ? 'is-current' : ''}`}
       aria-current={isCurrent ? 'true' : undefined}
+      onContextMenu={onContextMenu}
       onClick={onPlay}
       whileHover={{ y: -1 }}
       whileTap={{ scale: 0.995 }}
@@ -165,12 +172,13 @@ export function TrackListRow({
       {leading && <div className="am-track-row__leading">{leading}</div>}
       <div className="am-track-row__cover">
         <CoverFallback />
-        {track.coverUrl && <img src={track.coverUrl} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden' }} onLoad={event => { event.currentTarget.style.visibility = 'visible' }} />}
+        <TrackArtwork track={track} />
         <button type="button" aria-label={`播放 ${track.title}`} onClick={event => { event.stopPropagation(); onPlay() }}><Play size={16} fill="currentColor" /></button>
       </div>
       <div className="am-track-row__main">
         <h3 title={track.title}>{track.title}</h3>
         <p title={[track.artist, track.isLocal ? track.album : ''].filter(Boolean).join(' · ')}>{track.artist}{track.isLocal && track.album ? ` · ${track.album}` : ''}</p>
+        <ChartSource track={track} />
       </div>
       <span className="am-track-row__duration" title={track.duration > 0 ? `时长 ${formatDuration(track.duration)}` : '暂未识别时长'}>{formatDuration(track.duration)}</span>
       <div className="am-track-row__actions">
@@ -178,6 +186,12 @@ export function TrackListRow({
       </div>
     </motion.div>
   )
+}
+
+function ChartSource({ track }: { track: Track }) {
+  const source = track.recommendation
+  if (!source) return null
+  return <span className='am-chart-source' title={`${source.chartName} 第 ${source.rank} 名 · ${new Date(source.updatedAt).toLocaleDateString()}\nB站视频：${source.videoTitle}\nUP：${source.uploader}${source.stale ? '\n当前为已缓存榜单' : ''}`}>{source.chartName} · #{source.rank}{source.stale ? ' · 缓存' : ''}</span>
 }
 
 export function EmptyLibrary({

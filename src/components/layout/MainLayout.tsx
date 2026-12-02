@@ -6,6 +6,7 @@ import Sidebar from './Sidebar'
 import PlayerBar from './PlayerBar'
 import NowPlaying from '@/components/NowPlaying'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import TransferStatus from '@/components/TransferStatus'
 
 export default function MainLayout() {
   return (
@@ -13,7 +14,9 @@ export default function MainLayout() {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        height: '100vh',
+        height: '100%',
+        minHeight: 0,
+        overflow: 'clip',
         width: '100vw',
       }}
     >
@@ -23,7 +26,8 @@ export default function MainLayout() {
         style={{
           display: 'flex',
           flex: 1,
-          overflow: 'hidden',
+          minHeight: 0,
+          overflow: 'clip',
         }}
       >
         <Sidebar />
@@ -33,6 +37,8 @@ export default function MainLayout() {
           style={{
             flex: 1,
             minWidth: 0,
+            minHeight: 0,
+            overscrollBehavior: 'contain',
             overflowY: 'auto',
             overflowX: 'hidden',
             background: 'var(--color-background)',
@@ -46,6 +52,7 @@ export default function MainLayout() {
       </div>
 
       <PlayerBar />
+      <TransferStatus />
 
       <NowPlaying />
     </div>

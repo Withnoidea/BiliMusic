@@ -16,6 +16,46 @@ export interface LocalAudioMetadata {
 const metadataCache = new Map<string, { fingerprint: string; result: Promise<LocalAudioMetadata> }>()
 const artworkCache = new Map<string, { fingerprint: string; data: Uint8Array; contentType: string }>()
 const MAX_LYRIC_BYTES = 512 * 1024
+let diskFile = ''
+let diskLoaded: Promise<void> | undefined
+const diskEntries = new Map<string, { fingerprint: string; metadata: LocalAudioMetadata }>()
+let diskTimer: ReturnType<typeof setTimeout> | undefined
+let diskWriting = Promise.resolve()
+
+export function configureLocalMetadataCache(file: string) {
+  if (diskFile === file) return
+  diskFile = file; diskLoaded = undefined; diskEntries.clear(); metadataCache.clear()
+}
+
+async function loadDiskCache() {
+  if (!diskFile) return
+  if (!diskLoaded) diskLoaded = (async () => {
+    try {
+      if ((await fs.stat(diskFile)).size > 16 * 1024 * 1024) return
+      const saved = JSON.parse(await fs.readFile(diskFile, 'utf8'))
+      if (saved.version !== 1 || !Array.isArray(saved.entries)) return
+      for (const [file, entry] of saved.entries.slice(-10000)) {
+        const value = entry?.metadata
+        if (typeof file !== 'string' || typeof entry.fingerprint !== 'string' || !value || !['title', 'artist', 'album', 'audioFormat', 'embeddedLyrics'].every(key => typeof value[key] === 'string') || !Number.isFinite(value.duration) || value.duration < 0 || typeof value.hasArtwork !== 'boolean') continue
+        diskEntries.set(file, entry)
+      }
+    } catch { /* A missing or stale cache always falls back to the original audio. */ }
+  })()
+  await diskLoaded
+}
+
+function persistMetadata() {
+  if (!diskFile) return
+  clearTimeout(diskTimer)
+  diskTimer = setTimeout(() => {
+    const file = diskFile
+    const entries = [...diskEntries].slice(-10000)
+    let content = JSON.stringify({ version: 1, entries })
+    while (Buffer.byteLength(content) > 16 * 1024 * 1024 && entries.length) { entries.splice(0, Math.max(1, Math.floor(entries.length / 4))); content = JSON.stringify({ version: 1, entries }) }
+    diskWriting = diskWriting.catch(() => {}).then(async () => { await fs.writeFile(file + '.tmp', content); await fs.rename(file + '.tmp', file) }).catch(() => {})
+  }, 500)
+  diskTimer.unref?.()
+}
 
 function timestamp(milliseconds: number) {
   const seconds = Math.max(0, milliseconds / 1000)
@@ -23,10 +63,13 @@ function timestamp(milliseconds: number) {
 }
 
 export async function readLocalMetadata(filePath: string): Promise<LocalAudioMetadata> {
+  await loadDiskCache()
   const stat = await fs.stat(filePath)
   const fingerprint = `${stat.size}:${stat.mtimeMs}`
   const cached = metadataCache.get(filePath)
   if (cached?.fingerprint === fingerprint) return cached.result
+  const persisted = diskEntries.get(filePath)
+  if (persisted?.fingerprint === fingerprint) { const result = Promise.resolve(persisted.metadata); metadataCache.set(filePath, { fingerprint, result }); return result }
 
   const result = parseFile(filePath, { duration: true }).then(({ common, format, native }) => {
     const lyricTags = common.lyrics || []
@@ -48,7 +91,11 @@ export async function readLocalMetadata(filePath: string): Promise<LocalAudioMet
   if (metadataCache.size >= 10000) metadataCache.delete(metadataCache.keys().next().value!)
   metadataCache.set(filePath, { fingerprint, result })
   try {
-    return await result
+    const metadata = await result
+    diskEntries.set(filePath, { fingerprint, metadata })
+    if (diskEntries.size > 10000) diskEntries.delete(diskEntries.keys().next().value!)
+    persistMetadata()
+    return metadata
   } catch (error) {
     if (metadataCache.get(filePath)?.result === result) metadataCache.delete(filePath)
     throw error

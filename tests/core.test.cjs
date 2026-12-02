@@ -9,7 +9,7 @@ const { readFileSync } = require('node:fs')
 function load(file, mocks = {}) {
   const source = ts.transpileModule(readFileSync(path.resolve(file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
   const exports = {}
-  const context = { exports, require: name => mocks[name] || require(name), console, Buffer, URL, Headers, Response, AbortController, AbortSignal, DOMException, performance, setTimeout, clearTimeout, setInterval, clearInterval, process, ...mocks.globals }
+  const context = { exports, require: name => mocks[name] || (name.startsWith('@/') ? load(path.resolve('src', name.slice(2) + '.ts'), mocks) : name.startsWith('.') ? load(path.resolve(path.dirname(file), name + '.ts'), mocks) : require(name)), console, Buffer, URL, Headers, Response, AbortController, AbortSignal, DOMException, performance, setTimeout, clearTimeout, setInterval, clearInterval, process, ...mocks.globals }
   vm.runInNewContext(source, context, { filename: file })
   return exports
 }

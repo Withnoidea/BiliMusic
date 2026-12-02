@@ -1,4 +1,4 @@
-import { ipcMain, net, protocol, app } from 'electron'
+import { ipcMain, net, protocol } from 'electron'
 import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
@@ -7,6 +7,8 @@ import path from 'node:path'
 import { assertTrustedSender, audioFile, downloadDirectory, validateAudioUrl } from './security'
 
 import { transcodeMp3, validateMetadata, type AudioMetadata } from './transcode'
+import { audioContentType } from './audioRange'
+import { audioReceiptPath as receiptPath, writeAudioReceipt } from './audioReceipts'
 
 const activeFiles = new Set<string>()
 const activeDownloads = new Map<string, AbortController>()
@@ -21,7 +23,6 @@ const digest = async (file: string) => {
   for await (const chunk of createReadStream(file)) hash.update(chunk)
   return hash.digest('hex')
 }
-const receiptPath = (file: string) => path.join(app.getPath('userData'), 'audio-receipts', createHash('sha256').update(file).digest('hex') + '.json')
 
 export function registerDownloadHandlers() {
   ipcMain.handle('bili:getDownloadDir', async (event, custom?: string) => { assertTrustedSender(event); return downloadDirectory(custom) })
@@ -104,9 +105,7 @@ export function registerDownloadHandlers() {
       // Recheck the parent/target before commit (directory may have changed mid-transfer).
       if (await audioFile(filename, custom) !== file) throw new Error('下载目录已改变，请重试')
       await fs.rename(output, file)
-      const receipt = receiptPath(file)
-      await fs.mkdir(path.dirname(receipt), { recursive: true })
-      await fs.writeFile(receipt, JSON.stringify({ size, sha256 }))
+      await writeAudioReceipt(file, size, sha256)
       if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received: size, total: size, percent: 100, phase: 'completed' })
       return { filePath: file, size }
     } finally {
@@ -213,7 +212,7 @@ export function registerDownloadHandlers() {
         else { start = Number(match[1]); if (match[2]) end = Math.min(end, Number(match[2])) }
         if (start > end || start >= stat.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } })
       }
-      const headers: Record<string, string> = { 'Content-Type': entry.filename.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Cache-Control': 'no-store' }
+      const headers: Record<string, string> = { 'Content-Type': audioContentType(entry.filename), 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Cache-Control': 'no-store' }
       if (range) headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`
       const body = request.method === 'HEAD' ? null : Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream<Uint8Array>
       return new Response(body, { status: range ? 206 : 200, headers })

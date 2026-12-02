@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { Track } from '@/types'
+import { getLyricPreference, LYRIC_LIBRARY_EVENT, saveLyricPreference } from '@/utils/lyricLibrary'
 import {
   getLyricForTrack,
   searchLyricCandidates,
@@ -16,8 +17,10 @@ export function useLyrics(track: Track | null, enabled: boolean) {
   const [result, setResult] = useState<LyricResult | null>(null)
   const [error, setError] = useState('')
   const requestRef = useRef(0)
+  const choiceSignature = useRef('')
 
   const load = useCallback(async (currentTrack: Track) => {
+    choiceSignature.current = JSON.stringify(getLyricPreference(currentTrack)?.result || null)
     const request = ++requestRef.current
     setStatus('loading')
     setResult(null)
@@ -50,6 +53,14 @@ export function useLyrics(track: Track | null, enabled: boolean) {
     return () => { requestRef.current++ }
   }, [enabled, track, load])
 
+  useEffect(() => {
+    const refresh = (event: Event) => { if (enabled && track && (event as CustomEvent<string>).detail === track.id) void load(track) }
+    window.addEventListener('bilimusic:lyric-match-changed', refresh)
+    const libraryChanged = () => { if (enabled && track && JSON.stringify(getLyricPreference(track)?.result || null) !== choiceSignature.current) void load(track) }
+    window.addEventListener(LYRIC_LIBRARY_EVENT, libraryChanged)
+    return () => { window.removeEventListener('bilimusic:lyric-match-changed', refresh); window.removeEventListener(LYRIC_LIBRARY_EVENT, libraryChanged) }
+  }, [enabled, track, load])
+
   const search = useCallback((query: string): Promise<LyricCandidate[]> => searchLyricCandidates(query), [])
 
   const choose = useCallback(async (record: LyricCandidate) => {
@@ -60,6 +71,7 @@ export function useLyrics(track: Track | null, enabled: boolean) {
     try {
       const response = await chooseLyricCandidate(track.id, record)
       if (request !== requestRef.current) return false
+      if (response) saveLyricPreference(track, { result: response })
       setResult(response)
       setStatus(!response ? 'empty' : response.instrumental ? 'instrumental' : response.synced ? 'ok' : 'unsynced')
       return Boolean(response)
@@ -75,6 +87,7 @@ export function useLyrics(track: Track | null, enabled: boolean) {
   const retry = useCallback(() => {
     if (!track) return
     clearLyricCache(track.id)
+    if (getLyricPreference(track)?.result) saveLyricPreference(track, { result: null })
     void load(track)
   }, [track, load])
 

@@ -29,6 +29,7 @@ function videoToTrack(video: VideoInfo): Track {
     aid: video.aid,
     cid: video.cid,
     album: video.album,
+    recommendation: video.recommendation,
     playCount: video.stat?.view || 0,
     isLiked: false,
   }
@@ -40,20 +41,24 @@ export default function Discover() {
   const [error, setError] = useState<string | null>(null)
   const player = usePlayer()
   const [batch, setBatch] = useState(0)
+  const [chartId, setChartId] = useState('')
   const requestId = useRef(0)
-  const sourceLabel = '多风格音乐精选'
+  const controller = useRef<AbortController | null>(null)
+  const sourceLabel = '公开音乐榜单'
 
   useEffect(() => {
     void loadMusicRanking()
-    return () => { ++requestId.current }
-  }, [batch])
+    return () => { ++requestId.current; controller.current?.abort() }
+  }, [batch, chartId])
 
   async function loadMusicRanking() {
     const request = ++requestId.current
+    controller.current?.abort()
+    controller.current = new AbortController()
     setLoading(true)
     setError(null)
     try {
-      const data = await getMusicFeed({ mode: 'discover', seed: nextFeedSeed(), seenTrackIds, limit: 21 })
+      const data = await getMusicFeed({ mode: 'discover', chartId, signal: controller.current.signal, seed: nextFeedSeed(), seenTrackIds, limit: 18 })
       if (request === requestId.current) { markMusicFeedSeen(data); setTracks(data) }
     } catch (e: unknown) {
       if (request === requestId.current) setError(e instanceof Error ? e.message : '加载失败')
@@ -78,15 +83,16 @@ export default function Discover() {
   return (
     <MusicPageShell>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <span className="text-caption">{sourceLabel} · 第 {batch + 1} 批</span>
+        <label className='chart-selector'>榜单<select aria-label='发现榜单' value={chartId} onChange={event => setChartId(event.target.value)}><option value=''>全部榜单</option><option value='netease-hot'>网易云热歌榜</option><option value='netease-new'>网易云新歌榜</option><option value='qq-hot'>QQ音乐热歌榜</option></select></label>
         <ActionButton tone="subtle" disabled={loading} onClick={() => setBatch(value => value + 1)}>
           <RefreshCw size={16} /> {loading ? '加载中' : '换一换 / 刷新'}
         </ActionButton>
       </div>
       <MusicHero
+        compact
         eyebrow={sourceLabel}
-        title="发现新声音"
-        subtitle="从 ACG、华语流行、摇滚、电音、古风等风格中发掘 1–10 分钟的歌曲，自动过滤非听歌内容。"
+        title="榜单发现"
+        subtitle="从网易云、QQ音乐公开榜单选歌，匹配 B站单曲。核对歌名、歌手、版本与时长，只展示可确认的结果。"
         image={heroImage}
         tone="pink"
         action={(
@@ -107,7 +113,7 @@ export default function Discover() {
         />
       ) : (
         <>
-          <MusicSection title="精选推荐" icon={<TrendingUp size={22} />}>
+          <MusicSection title="榜单精选" icon={<TrendingUp size={22} />}>
             <FeaturedGrid>
               {featured.map((video, index) => {
                 const track = videoToTrack(video)

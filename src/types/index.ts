@@ -1,4 +1,7 @@
+import type { RecommendationOrigin } from './musicCatalog'
+
 export interface Track {
+  recommendation?: RecommendationOrigin
   id: string
   title: string
   album?: string
@@ -17,6 +20,15 @@ export interface Track {
   localAudioUrl?: string
   lyricSearchQuery?: string
   audioFormat?: string
+  metadataWarning?: string
+  fileKey?: string
+  downloadId?: string
+  localSource?: 'folder' | 'download' | 'both'
+  cloudId?: string
+  cloudFilename?: string
+  cloudSize?: number
+  audioQualityLabel?: string
+  displayUpdatedAt?: string
 }
 
 export interface Playlist {
@@ -47,6 +59,15 @@ export interface AppSettings {
   downloadDir: string
   autoPlay: boolean
   showLyrics: boolean
+  localNameSource: 'smart' | 'filename' | 'tags'
+  lyricFontSize: number
+  lyricAlignment: 'left' | 'center'
+  lyricBlur: boolean
+  lyricTranslation: boolean
+  cloudAutoUpload: boolean
+  cloudSyncAudio: boolean
+  recommendAfterQueue: boolean
+  libraryDensity: 'comfortable' | 'compact'
 }
 
 export type NavItem = {

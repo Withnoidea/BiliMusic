@@ -76,7 +76,7 @@ export function getDownloadedTrackPath(id: string) { return getDownloadedTracks(
 const directoryOf = (track: DownloadedTrack) => track.filePath?.replace(/[/\\][^/\\]+$/, '')
 export async function getLocalAudio(track: Track): Promise<string | null> {
   if (!window.electronAPI?.biliApi) return null
-  const item = getDownloadedTracks().find(t => t.id === track.id || (track.bvid && t.bvid === track.bvid && String(t.cid || '') === String(track.cid || '')))
+  const item = getDownloadedTracks().find(t => t.id === track.id || (track.cloudId && t.cloudId === track.cloudId) || (track.bvid && t.bvid === track.bvid && String(t.cid || '') === String(track.cid || '')))
   if (!item) return null
   return window.electronAPI.biliApi.localAudio(item.localFilename, directoryOf(item), item.fileSize).catch(() => null)
 }
@@ -112,6 +112,14 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
       try {
         if (!window.electronAPI?.biliApi) throw new Error('请在桌面客户端中下载音乐')
         const settings = loadAppSettings()
+        if (track.cloudId) {
+          job.state = 'downloading'; publish()
+          const { refreshCloudLibrary, restoreCloudTrack } = await import('@/services/cloudSync')
+          const entry = (await refreshCloudLibrary()).find(entry => entry.id === track.cloudId)
+          if (!entry) throw new Error('云端原音频不存在，请在原设备重新同步')
+          const item = await restoreCloudTrack(entry, track)
+          job.state = 'completed'; job.percent = 100; resolve(item); return
+        }
         const format = settings.downloadFormat === 'm4a' ? 'm4a' : 'mp3'
         const recorded = getDownloadedTracks().find(item => item.id === track.id)
         const local = recorded?.localFilename.endsWith(`.${format}`) ? await getLocalAudio(track) : null
@@ -122,7 +130,7 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
         }
         job.state = 'resolving'; publish(); onProgress?.('正在解析音频地址…')
         const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
-        const source = await extractAudio(track.bvid || track.id, fallback)
+        const source = await extractAudio(track.bvid || track.id, fallback, settings.downloadQuality)
         if (control.cancelled) throw new Error('下载已取消')
         if (!source.audioUrl) throw new Error('未找到可用音频流')
         const filename = `${sanitizeFilename(track.title)} - ${sanitizeFilename(track.artist)}_${sanitizeFilename(track.id).slice(0, 28)}.${format}`

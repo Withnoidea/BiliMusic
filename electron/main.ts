@@ -6,8 +6,10 @@ import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { registerBiliApiHandlers, initializeBiliAuth } from './biliApi'
 import { registerLyricsApiHandlers } from './lyricsApi'
+import { registerMusicCatalogHandlers } from './musicCatalog'
+import { registerArtworkHandlers } from './artwork'
 import { initUpdates, getActiveRendererRoot } from './updater'
-import { registerWebdavHandlers } from './webdav'
+import { registerCloudSyncHandlers } from './cloudSync'
 import { registerPlaylistImportHandlers } from './playlistImportApi'
 import { registerLocalMusicHandlers } from './localMusicApi'
 
@@ -48,6 +50,7 @@ if (!isHarmonyOS) {
 // Chromium 的 CORS 策略拦截（file:// 为不透明源）导致页面空白。自定义标准安全协议
 // 提供合法 origin，模块脚本与相对资源即可正常加载。须在 app ready 之前注册。
 protocol.registerSchemesAsPrivileged([
+  { scheme: 'bilimusic-cloud-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
   { scheme: 'bilimusic-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
   { scheme: 'bilimusic-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
   { scheme: 'bilimusic-local-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
@@ -224,6 +227,7 @@ function getTrayHtml() {
       --tray-count: rgba(24, 25, 28, .4);
     }
     * { box-sizing: border-box; user-select: none; }
+    html { height: 100%; background: transparent; overflow: clip; }
     body {
       width: 330px;
       height: 292px;
@@ -232,6 +236,8 @@ function getTrayHtml() {
       color: var(--tray-text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
       background: transparent;
+      border-radius: 22px;
+      clip-path: inset(0 round 22px);
     }
     .menu {
       width: 100%;
@@ -239,9 +245,9 @@ function getTrayHtml() {
       padding: 14px;
       border-radius: 22px;
       background: var(--tray-menu-bg);
-      border: 1px solid var(--tray-menu-border);
-      box-shadow: var(--tray-menu-shadow);
-      backdrop-filter: blur(30px) saturate(160%);
+      border: 0;
+      box-shadow: none;
+      overflow: hidden;
     }
     .now {
       display: flex;
@@ -353,7 +359,7 @@ function getTrayHtml() {
     </div>
     <div class="actions">
       <button class="row" id="show"><span>显示 BiliMusic</span><span class="count" id="queue">0 首</span></button>
-      <button class="row danger" id="quit"><span>退出应用</span><span>⌘Q</span></button>
+      <button class="row danger" id="quit"><span>退出应用</span><span>${process.platform === 'darwin' ? '⌘Q' : ''}</span></button>
     </div>
   </div>
   <script>
@@ -409,6 +415,9 @@ function createTrayWindow() {
     show: false,
     frame: false,
     resizable: false,
+    hasShadow: false,
+    thickFrame: false,
+    roundedCorners: false,
     skipTaskbar: true,
     alwaysOnTop: true,
     transparent: true,
@@ -621,6 +630,9 @@ function getLyricHtml() {
       box.style.fontSize = Math.min(72, Math.max(16, Number(style.fontSize) || 28)) + 'px'
       line.style.fontWeight = style.bold ? '800' : '600'
       box.style.color = style.color || '#ff375f'
+      box.style.textAlign = style.alignment === 'left' ? 'left' : 'center'
+      box.style.opacity = String(Math.min(100, Math.max(40, Number(style.opacity) || 100)) / 100)
+      nextEl.style.fontWeight = style.bold ? '800' : '600'
       if (style.outline) {
         const ow = style.outlineWidth || 2
         const oc = style.outlineColor || 'rgba(0,0,0,.85)'
@@ -641,6 +653,7 @@ function getLyricHtml() {
         box.style.padding = '0'
         box.style.borderRadius = '0'
       }
+      nextEl.style.textShadow = line.style.textShadow
     }
 
     // Native cursor coordinates are sampled by the main process in DIP coordinates.
@@ -693,7 +706,7 @@ function getLyricHtml() {
       lineEl.textContent = preview ? 'BiliMusic · 桌面歌词已就绪' : s.line
       lineEl.classList.toggle('preview', preview)
       nextEl.textContent = s.hasTrack ? s.nextLine || '' : ''
-      nextEl.style.display = s.hasTrack && s.nextLine ? 'block' : 'none'
+      nextEl.style.display = s.hasTrack && s.nextLine && style.lineMode !== 'single' ? 'block' : 'none'
       if (s.locked || !s.visible) endDrag()
       document.body.classList.toggle('unlocked', !s.locked)
       document.body.classList.toggle('locked', Boolean(s.locked))
@@ -1098,7 +1111,9 @@ app.whenReady().then(async () => {
   setupBiliHeaders()
   registerBiliApiHandlers()
   registerLyricsApiHandlers()
-  registerWebdavHandlers()
+  registerMusicCatalogHandlers()
+  registerArtworkHandlers()
+  await registerCloudSyncHandlers()
   registerPlaylistImportHandlers()
   registerLocalMusicHandlers(() => mainWindow)
   // 更新模块须在创建窗口前初始化：bootReconcile 先定下生效的渲染层根目录，供 app:// 加载

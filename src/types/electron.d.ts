@@ -1,3 +1,5 @@
+import type { ArtworkRequest, ArtworkResult, ChartSnapshot } from './musicCatalog'
+
 interface BiliApi {
   request: (path: string) => Promise<any>
   localAudio: (filename: string, customDir?: string, size?: number) => Promise<string | null>
@@ -102,6 +104,9 @@ export interface DesktopLyricsStyle {
   bgColor: string
   bgRadius: number
   shadow: boolean
+  lineMode?: 'single' | 'double'
+  alignment?: 'left' | 'center'
+  opacity?: number
 }
 
 export interface DesktopLyricsStatePatch {
@@ -181,11 +186,19 @@ declare global {
       openPath: (path: string) => Promise<string>
       selectFolder?: (defaultPath?: string) => Promise<string | null>
       localMusic?: {
-        list: () => Promise<{ folder: string | null; tracks: import('./index').Track[]; scanWarnings: string[] }>
+        list: (nameSource?: 'smart' | 'filename' | 'tags', downloads?: Array<{ id: string; filename: string; directory?: string; size?: number }>, force?: boolean) => Promise<{ folder: string | null; folders?: string[]; tracks: import('./index').Track[]; scanWarnings: string[]; downloads?: Array<{ id: string; fileKey: string }> }>
+        addFolder: () => Promise<{ folder: string | null; folders?: string[]; tracks: import('./index').Track[]; scanWarnings: string[] } | null>
+        removeFolder: (folder: string) => Promise<unknown>
+        replaceFolder: (folder: string) => Promise<unknown>
+        setDisplay: (id: string, title: string, artist: string) => Promise<unknown>
+        showFile: (id: string) => Promise<void>
+        audioUrl: (id: string) => Promise<string>
+        onChanged: (callback: () => void) => () => void
         selectFolder: (defaultPath?: string) => Promise<{ folder: string; tracks: import('./index').Track[]; scanWarnings: string[] } | null>
         getLyrics: (trackId: string) => Promise<{ content: string; source: 'local' | 'embedded' } | null>
       }
       getAppVersion?: () => Promise<string>
+      cloudSync?: import('./cloud').CloudApi
       checkForUpdate?: () => Promise<void>
       quitAndInstall?: () => void
       applyRendererUpdate?: () => void
@@ -202,6 +215,7 @@ declare global {
       desktopLyrics?: DesktopLyricsApi
       biliApi: BiliApi
       lyricsApi: LyricsApi
+      musicCatalog: { charts: () => Promise<ChartSnapshot>; artwork: (input: ArtworkRequest) => Promise<ArtworkResult | null> }
       playlistApi: PlaylistApi
     }
   }

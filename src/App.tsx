@@ -1,5 +1,6 @@
 import { lazy, useEffect } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Navigate, Routes, Route } from 'react-router-dom'
+import { DialogProvider } from '@/contexts/DialogContext'
 import { useAutoSync } from '@/hooks/useAutoSync'
 import { useDesktopLyricsBridge } from '@/hooks/useDesktopLyrics'
 import { PlayerProvider } from '@/contexts/PlayerContext'
@@ -15,7 +16,6 @@ const Recommend = lazy(() => import('@/pages/Recommend'))
 const Recent = lazy(() => import('@/pages/Recent'))
 const Favorites = lazy(() => import('@/pages/Favorites'))
 const Playlists = lazy(() => import('@/pages/Playlists'))
-const Downloads = lazy(() => import('@/pages/Downloads'))
 const LocalMusic = lazy(() => import('@/pages/LocalMusic'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const Import = lazy(() => import('@/pages/Import'))
@@ -49,7 +49,7 @@ export default function App() {
   useAutoSync()
 
   return (
-    <AuthProvider>
+    <DialogProvider><AuthProvider>
       <PlayerProvider>
         <NowPlayingProvider>
           <AddToPlaylistProvider>
@@ -66,7 +66,7 @@ export default function App() {
                   <Route path="/playlists" element={<Playlists />} />
                   <Route path="/playlists/:playlistId" element={<Playlists />} />
                   <Route path="/import" element={<Import />} />
-                  <Route path="/downloads" element={<Downloads />} />
+                  <Route path="/downloads" element={<Navigate to='/local-music' replace />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path='/local-music' element={<LocalMusic />} />
                 </Route>
@@ -76,6 +76,6 @@ export default function App() {
           </AddToPlaylistProvider>
         </NowPlayingProvider>
       </PlayerProvider>
-    </AuthProvider>
+    </AuthProvider></DialogProvider>
   )
 }

@@ -13,10 +13,29 @@ import {
   type UpVideo,
 } from '@/services/api'
 import type { Track } from '@/types'
+import { latestRequest } from '@/utils/latestRequest'
 
 type SearchType = 'video' | 'user'
 type SelectedUser = { mid: number; name: string; avatar: string }
 type SearchRouteState = { openArtist?: string }
+interface SearchSnapshot {
+  query: string
+  searchType: SearchType
+  resultType: SearchType
+  hasSearched: boolean
+  results: SearchItem[]
+  userResults: UserResult[]
+  selectedUser: SelectedUser | null
+  reachedEnd: boolean
+  totalResults: number
+  page: number
+  totalPages: number
+  currentQuery: string
+  consumedArtist: string
+  scrollTop: number
+}
+// Keep the last completed query in this app session; do not persist remote results to disk.
+let savedSearch: SearchSnapshot | null = null
 
 const pageMotion = {
   initial: { opacity: 0, y: 18 },
@@ -92,29 +111,53 @@ function searchItemToTrack(item: SearchItem): Track {
 
 export default function SearchPage() {
   const location = useLocation()
-  const [query, setQuery] = useState('')
-  const [searchType, setSearchType] = useState<SearchType>('video')
-  const [resultType, setResultType] = useState<SearchType>('video')
+  const initial = useRef(savedSearch).current
+  const [query, setQuery] = useState(initial?.query || '')
+  const [searchType, setSearchType] = useState<SearchType>(initial?.searchType ?? 'video')
+  const [resultType, setResultType] = useState<SearchType>(initial?.resultType ?? 'video')
   const [isFocused, setIsFocused] = useState(false)
-  const [hasSearched, setHasSearched] = useState(false)
-  const [results, setResults] = useState<SearchItem[]>([])
-  const [userResults, setUserResults] = useState<UserResult[]>([])
-  const [selectedUser, setSelectedUser] = useState<SelectedUser | null>(null)
+  const [hasSearched, setHasSearched] = useState(initial?.hasSearched ?? false)
+  const [results, setResults] = useState<SearchItem[]>(initial?.results ?? [])
+  const [userResults, setUserResults] = useState<UserResult[]>(initial?.userResults ?? [])
+  const [selectedUser, setSelectedUser] = useState<SelectedUser | null>(initial?.selectedUser ?? null)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
-  const [reachedEnd, setReachedEnd] = useState(false)
-  const [totalResults, setTotalResults] = useState(0)
-  const pageRef = useRef(1)
-  const totalPagesRef = useRef(0)
-  const currentQueryRef = useRef('')
-  const consumedOpenArtistRef = useRef('')
+  const [reachedEnd, setReachedEnd] = useState(initial?.reachedEnd ?? false)
+  const [totalResults, setTotalResults] = useState(initial?.totalResults ?? 0)
+  const pageRef = useRef(initial?.page || 1)
+  const totalPagesRef = useRef(initial?.totalPages || 0)
+  const currentQueryRef = useRef(initial?.currentQuery || '')
+  const consumedOpenArtistRef = useRef(initial?.consumedArtist || '')
   const pageRootRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const loadingMoreRef = useRef(false)
+  const requests = useRef(latestRequest())
+  useEffect(() => {
+    const active = requests.current
+    return () => active.cancel()
+  }, [])
+  useEffect(() => {
+    if (loading) return
+    savedSearch = { query, searchType, resultType, hasSearched, results, userResults, selectedUser, reachedEnd, totalResults,
+      page: pageRef.current, totalPages: totalPagesRef.current, currentQuery: currentQueryRef.current,
+      consumedArtist: consumedOpenArtistRef.current, scrollTop: savedSearch?.scrollTop || 0 }
+  }, [query, searchType, resultType, hasSearched, results, userResults, selectedUser, reachedEnd, totalResults, loading])
+  useEffect(() => {
+    const container = getScrollParent(pageRootRef.current)
+    if (!container) return
+    const remember = () => { if (savedSearch) savedSearch.scrollTop = container.scrollTop }
+    const frame = requestAnimationFrame(() => { container.scrollTop = initial?.scrollTop || 0 })
+    container.addEventListener('scroll', remember, { passive: true })
+    return () => { cancelAnimationFrame(frame); container.removeEventListener('scroll', remember) }
+  }, [initial])
 
   const clearSearch = useCallback(() => {
+    requests.current.cancel()
+    loadingMoreRef.current = false
+    setLoading(false)
+    setLoadingMore(false)
     setQuery('')
     setHasSearched(false)
     setResults([])
@@ -131,6 +174,9 @@ export default function SearchPage() {
 
   const executeSearch = useCallback(async (keyword: string, type: SearchType) => {
     if (!keyword.trim()) return
+    const request = requests.current.next()
+    loadingMoreRef.current = false
+    setLoadingMore(false)
     const normalizedKeyword = keyword.trim()
     setLoading(true)
     setError(null)
@@ -139,17 +185,21 @@ export default function SearchPage() {
     setSelectedUser(null)
     setResults([])
     setUserResults([])
+    setTotalResults(0)
+    totalPagesRef.current = 0
     pageRef.current = 1
     currentQueryRef.current = normalizedKeyword
 
     try {
       if (type === 'video') {
         const data = await searchVideo(normalizedKeyword, 1)
+        if (!requests.current.current(request)) return
         setResults(data.items)
         setTotalResults(data.totalResults)
         totalPagesRef.current = data.totalPages
       } else {
         const data = await searchUsers(normalizedKeyword, 1)
+        if (!requests.current.current(request)) return
         setUserResults(data.items)
         setTotalResults(data.totalResults)
         totalPagesRef.current = data.totalPages
@@ -157,9 +207,10 @@ export default function SearchPage() {
       setResultType(type)
       setHasSearched(true)
     } catch (e: any) {
+      if (!requests.current.current(request)) return
       setError(e.message || '搜索失败')
     } finally {
-      setLoading(false)
+      if (requests.current.current(request)) setLoading(false)
     }
   }, [])
 
@@ -171,6 +222,10 @@ export default function SearchPage() {
 
   const switchType = useCallback((type: SearchType) => {
     if (type === searchType) return
+    requests.current.cancel()
+    loadingMoreRef.current = false
+    setLoading(false)
+    setLoadingMore(false)
     setSearchType(type)
     setSelectedUser(null)
     setResults([])
@@ -186,6 +241,9 @@ export default function SearchPage() {
   const openArtistSpace = useCallback(async (artistName: string) => {
     const normalizedArtist = artistName.trim()
     if (!normalizedArtist) return
+    const request = requests.current.next()
+    loadingMoreRef.current = false
+    setLoadingMore(false)
 
     setQuery(normalizedArtist)
     setSearchType('user')
@@ -204,6 +262,7 @@ export default function SearchPage() {
 
     try {
       const data = await searchUsers(normalizedArtist, 1)
+      if (!requests.current.current(request)) return
       const normalizedLower = normalizedArtist.toLowerCase()
       const best = data.items.find(user => user.name.trim() === normalizedArtist)
         || data.items.find(user => user.name.toLowerCase().includes(normalizedLower))
@@ -215,10 +274,11 @@ export default function SearchPage() {
       setHasSearched(true)
       if (best) setSelectedUser({ mid: best.mid, name: best.name, avatar: best.avatar })
     } catch (e: any) {
+      if (!requests.current.current(request)) return
       setError(e.message || '搜索作者失败')
       setHasSearched(true)
     } finally {
-      setLoading(false)
+      if (requests.current.current(request)) setLoading(false)
     }
   }, [])
 
@@ -234,12 +294,14 @@ export default function SearchPage() {
     const hasMore = !reachedEnd && (pageRef.current < totalPagesRef.current || loadedCount > 0 || (totalResults > 0 && loadedCount < totalResults))
     if (loading || loadingMore || loadingMoreRef.current || !currentQueryRef.current || !hasMore) return
     loadingMoreRef.current = true
+    const request = requests.current.next()
     setLoadingMore(true)
     setLoadMoreError(null)
     try {
       const nextPage = pageRef.current + 1
       if (resultType === 'video') {
         const data = await searchVideo(currentQueryRef.current, nextPage)
+        if (!requests.current.current(request)) return
         pageRef.current = nextPage
         totalPagesRef.current = data.items.length === 0 ? nextPage : data.totalPages
         setTotalResults(data.totalResults)
@@ -247,6 +309,7 @@ export default function SearchPage() {
         setResults(prev => [...prev, ...data.items])
       } else {
         const data = await searchUsers(currentQueryRef.current, nextPage)
+        if (!requests.current.current(request)) return
         pageRef.current = nextPage
         totalPagesRef.current = data.items.length === 0 ? nextPage : data.totalPages
         setTotalResults(data.totalResults)
@@ -254,10 +317,10 @@ export default function SearchPage() {
         setUserResults(prev => [...prev, ...data.items])
       }
     } catch (e: any) {
+      if (!requests.current.current(request)) return
       setLoadMoreError(e?.message || '加载更多失败')
     } finally {
-      loadingMoreRef.current = false
-      setLoadingMore(false)
+      if (requests.current.current(request)) { loadingMoreRef.current = false; setLoadingMore(false) }
     }
   }, [loading, loadingMore, reachedEnd, resultType, results.length, totalResults, userResults.length])
 
@@ -404,7 +467,7 @@ export default function SearchPage() {
       <AnimatePresence mode="wait">
         {selectedUser ? (
           <motion.div key="user-space" initial={{ opacity: 0, x: 28 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }} transition={{ duration: 0.28 }}>
-            <UserSpaceView user={selectedUser} onBack={() => setSelectedUser(null)} />
+            <UserSpaceView key={selectedUser.mid} user={selectedUser} onBack={() => setSelectedUser(null)} />
           </motion.div>
         ) : loading ? (
           <motion.div key="loading" className="apple-search-results" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -587,38 +650,53 @@ function UserSpaceView({ user, onBack }: { user: SelectedUser; onBack: () => voi
   const pageRef = useRef(1)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const player = usePlayer()
+  const requests = useRef(latestRequest())
+  const loadingMoreRef = useRef(false)
 
   const load = useCallback(async () => {
+    const request = requests.current.next()
+    loadingMoreRef.current = false
+    setLoadingMore(false)
+    setVideos([])
     setLoading(true)
     setError(null)
     pageRef.current = 1
     try {
       const data = await getUserVideos(user.mid, 1, 30)
+      if (!requests.current.current(request)) return
       setVideos(data.items)
       setTotal(data.total)
     } catch (e: any) {
+      if (!requests.current.current(request)) return
       setError(e.message || '加载失败')
     } finally {
-      setLoading(false)
+      if (requests.current.current(request)) setLoading(false)
     }
   }, [user.mid])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const active = requests.current
+    void load()
+    return () => active.cancel()
+  }, [load])
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || videos.length === 0 || videos.length >= total) return
+    if (loading || loadingMore || loadingMoreRef.current || videos.length === 0 || videos.length >= total) return
+    loadingMoreRef.current = true
+    const request = requests.current.next()
     setLoadingMore(true)
     try {
       const nextPage = pageRef.current + 1
       const data = await getUserVideos(user.mid, nextPage, 30)
+      if (!requests.current.current(request)) return
       pageRef.current = nextPage
       setVideos(prev => [...prev, ...data.items])
     } catch {
       // 追加失败不影响已经加载的投稿。
     } finally {
-      setLoadingMore(false)
+      if (requests.current.current(request)) { loadingMoreRef.current = false; setLoadingMore(false) }
     }
-  }, [loadingMore, videos.length, total, user.mid])
+  }, [loading, loadingMore, videos.length, total, user.mid])
 
   useEffect(() => {
     const sentinel = sentinelRef.current

@@ -4,6 +4,8 @@
  * 已验证的 API 接口，通过浏览器 Cookie 认证访问 B 站接口
  */
 
+import { audioQualityLabel, selectAudioStream, availableAudioStreams, type AudioQuality } from '@/utils/audioQuality'
+
 const BILI_API = 'https://api.bilibili.com'
 async function biliRequest(input: string, init?: RequestInit): Promise<Pick<Response, 'json'>> {
   if (window.electronAPI?.biliApi && input.startsWith(BILI_API + '/')) {
@@ -415,6 +417,7 @@ export interface AudioStream {
   bandwidth: number
   mimeType: string
   codecid: number
+  codecs?: string
   baseUrl: string
   backupUrl: string[]
 }
@@ -436,6 +439,8 @@ export interface PlayUrlData {
   format: string
   dash: {
     audio: AudioStream[]
+    flac?: { audio?: AudioStream | null } | null
+    dolby?: { audio?: AudioStream[] | null } | null
     video: VideoStream[]
   }
 }
@@ -623,6 +628,7 @@ export interface TrackSource {
   audioUrl: string
   audioQuality: number
   audioMimeType: string
+  audioQualityLabel?: string
 }
 
 /**
@@ -652,13 +658,13 @@ export async function extractAudioFromSearch(
 export async function extractAudioFromVideo(
   bvid: string,
   fallback?: { aid?: string | number; cid?: string | number },
+  quality: AudioQuality = '高品质',
 ): Promise<TrackSource> {
   try {
     const detail = await getVideoDetail(bvid)
     const playData = await getPlayUrl(bvid, detail.cid)
-    const audioUrl = getBestAudioUrl(playData)
-
-    const bestAudio = [...playData.dash.audio].sort((a, b) => b.bandwidth - a.bandwidth)[0]
+    const bestAudio = selectAudioStream(availableAudioStreams(playData.dash), quality)
+    const audioUrl = bestAudio.baseUrl
 
     return {
       bvid: detail.bvid,
@@ -671,10 +677,11 @@ export async function extractAudioFromVideo(
       audioUrl,
       audioQuality: bestAudio.quality,
       audioMimeType: bestAudio.mimeType,
+      audioQualityLabel: audioQualityLabel(bestAudio, quality),
     }
   } catch (e) {
     if (fallback?.aid && fallback?.cid) {
-      return extractAudioByAvidCid(fallback.aid, fallback.cid, bvid)
+      return extractAudioByAvidCid(fallback.aid, fallback.cid, bvid, quality)
     }
     throw e
   }
@@ -689,13 +696,14 @@ async function extractAudioByAvidCid(
   aid: string | number,
   cid: string | number,
   bvid = '',
+  quality: AudioQuality = '高品质',
 ): Promise<TrackSource> {
   const playData = await biliFetch<PlayUrlData>('/x/player/playurl', {
     params: { avid: aid, cid, qn: 0, fnver: 0, fnval: 16, fourk: 1 },
   })
-  const audioStreams = playData.dash?.audio
+  const audioStreams = availableAudioStreams(playData.dash)
   if (!audioStreams?.length) throw new Error('No audio stream available')
-  const bestAudio = [...audioStreams].sort((a, b) => b.bandwidth - a.bandwidth)[0]
+  const bestAudio = selectAudioStream(audioStreams, quality)
 
   return {
     bvid,
@@ -706,6 +714,7 @@ async function extractAudioByAvidCid(
     coverUrl: '',
     duration: 0,
     audioUrl: bestAudio.baseUrl,
+    audioQualityLabel: audioQualityLabel(bestAudio, quality),
     audioQuality: bestAudio.quality,
     audioMimeType: bestAudio.mimeType,
   }

@@ -9,12 +9,12 @@ const { execFileSync } = require('node:child_process')
 function load(file, mocks = {}) {
   const source = ts.transpileModule(readFileSync(path.resolve(file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
   const exports = {}
-  vm.runInNewContext(source, { exports, require: name => mocks[name] || require(name), console, process, Buffer, URL, Response, AbortController, setTimeout, clearTimeout, ...mocks.globals }, { filename: file })
+  vm.runInNewContext(source, { exports, require: name => mocks[name] || (name.startsWith('@/') ? load(path.resolve('src', name.slice(2) + '.ts'), mocks) : name.startsWith('.') ? load(path.resolve(path.dirname(file), name + '.ts'), mocks) : require(name)), console, process, Buffer, URL, Response, AbortController, setTimeout, clearTimeout, ...mocks.globals }, { filename: file })
   return exports
 }
 const duration = load('src/utils/duration.ts')
 const video = (id, changes = {}) => ({ bvid: id, aid: 1, title: '原创歌曲 Live', desc: '', duration: 180, pic: '', ownerName: 'Artist', ownerMid: 1, cid: 1, stat: { view: 1000, like: 10, favorite: 5 }, ...changes })
-const api = (mocks = {}) => load('src/services/api.ts', { '@/utils/duration': duration, '@/services/bilibiliApi': mocks })
+const api = (mocks = {}, globals = {}) => load('src/services/api.ts', { '@/utils/duration': duration, '@/services/bilibiliApi': mocks, globals })
 
 test('natural end: repeat-one takes precedence, list loops with/without shuffle, sequential stops', () => {
   const { trackEndAction, shuffledFrom } = load('src/utils/playQueue.ts')
@@ -43,30 +43,36 @@ test('music cleaning enforces inclusive duration, title/description blacklist, c
   assert.equal(cleanMusicVideos([video('html', { title: '<em>MV</em> 翻唱' })])[0].title, 'MV 翻唱')
 })
 
-test('refresh replenishes across genre pages, never repeats seen tracks and tolerates failed sources', async () => {
-  const calls = []
-  let count = 0
-  const service = api({
-    searchVideo: async (keyword, page, _size, filters) => {
-      calls.push({ keyword, page, filters })
-      return { numPages: 50, result: [0, 1, 2, 3].map(() => ({ bvid: 'BV' + ++count, aid: 1, title: 'Official 单曲', author: 'Singer', duration: '03:20', description: '', tag: 'MV', pic: '', play: 20 })) }
-    },
-    getMusicRanking: async () => [],
-    getRecommendedVideos: async () => { throw new Error('offline') },
-    getMusicDynamics: async () => { throw new Error('not logged in') },
-    getMusicComprehensiveRank: async () => [],
-    getNewMusic: async () => [],
-    getRelatedVideos: async () => [],
+test('chart refresh admits only matched songs, preserves provenance and never repeats seen videos', async () => {
+  const calls = [], values = new Map()
+  const songs = Array.from({ length: 50 }, (_, i) => ({ id: 'song-' + i, title: 'Chart Song ' + i, artist: 'Singer', album: 'Album', duration: 200, coverUrl: '', chartId: 'netease-hot', chartName: '网易云热歌榜', chartUrl: 'https://music.163.com/', rank: i + 1, updatedAt: 1 }))
+  const service = api({ searchVideo: async (keyword, page, _size, filters) => {
+    calls.push({ keyword, page, filters })
+    const id = keyword.match(/Song (\d+)/)[1]
+    return { result: [
+      { bvid: 'junk-' + id, title: 'Unrelated Official MV', author: 'Singer', duration: '03:20', play: 99999999 },
+      { bvid: 'BVchart' + id, title: keyword + ' Official MV', author: 'Uploader', duration: '03:20', description: '', pic: '', play: 20 },
+    ] }
+  } }, {
+    window: { electronAPI: { musicCatalog: { charts: async () => ({ songs, stale: false }) } } },
+    localStorage: { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) },
+    setTimeout: callback => setTimeout(callback, 0),
   })
   const seen = new Set()
   const first = await service.getMusicFeed({ mode: 'recommend', seed: 10, seenTrackIds: seen, limit: 12 })
   first.forEach(item => seen.add(item.bvid))
-  const second = await service.getMusicFeed({ mode: 'discover', seed: 11, seenTrackIds: seen, limit: 12 })
+  const second = await service.getMusicFeed({ mode: 'discover', seed: 22, seenTrackIds: seen, limit: 12 })
   assert.equal(first.length, 12)
   assert.equal(second.length, 12)
   assert.ok(second.every(item => !seen.has(item.bvid)))
-  assert.ok(new Set(calls.map(call => call.keyword)).size >= 3)
-  assert.ok(calls.every(call => call.filters.order && call.page >= 1))
+  assert.ok([...first, ...second].every(item => item.bvid.startsWith('BVchart') && item.recommendation.chartName === '网易云热歌榜' && item.ownerName === 'Singer'))
+  assert.ok(calls.every(call => call.filters.order === 'totalrank' && call.page === 1))
+  second.forEach(item => seen.add(item.bvid))
+  for (const seed of [23, 24]) {
+    const next = await service.getMusicFeed({ mode: 'discover', seed, seenTrackIds: seen, limit: 12 })
+    assert.equal(next.length, 12, 'already-seen cached matches must not consume the new-search budget')
+    next.forEach(item => { assert.ok(!seen.has(item.bvid)); seen.add(item.bvid) })
+  }
   const mix = service.mixMusicPools([[video('a'), video('b')], [video('a'), video('c')]], new Set(), 3)
   assert.equal(new Set(mix.map(item => item.bvid)).size, 3)
 })
@@ -174,7 +180,7 @@ test('real FFmpeg export contains MP3 audio, ID3 title/artist/album/cover and fi
     app: { getPath: () => root },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
     protocol: { handle: (name, fn) => protocols.set(name, fn) },
-    net: { fetch: async url => new Response(url.includes('hdslb.com') ? cover : source, { headers: { 'content-type': url.includes('hdslb.com') ? 'image/png' : 'audio/mp4', 'content-length': String(url.includes('hdslb.com') ? cover.length : source.length) } }) },
+    net: { fetch: async url => { const image = /hdslb\.com|gtimg\.cn|music\.126\.net/.test(url); return new Response(image ? cover : source, { headers: { 'content-type': image ? 'image/png' : 'audio/mp4', 'content-length': String(image ? cover.length : source.length) } }) } },
   }
   const transcode = load('electron/transcode.ts', { electron })
   const security = load('electron/security.ts', { electron })
@@ -202,6 +208,10 @@ test('real FFmpeg export contains MP3 audio, ID3 title/artist/album/cover and fi
     await response.arrayBuffer()
     await fs.writeFile(result.filePath, Buffer.alloc(result.size))
     assert.equal(await invoke('localAudio', 'test.mp3', undefined, result.size), null)
+    for (const [index, coverUrl] of ['https://y.gtimg.cn/chart.jpg', 'https://p1.music.126.net/album.jpg'].entries()) {
+      const chart = await invoke('downloadAudio', 'https://test.bilivideo.com/audio', `chart-${index}.mp3`, undefined, { ...metadata, coverUrl })
+      assert.ok((await fs.readFile(chart.filePath)).includes(Buffer.from('APIC')), 'public chart album cover is embedded in downloaded MP3')
+    }
     await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/audio', 'bad.mp3', undefined, { ...metadata, coverUrl: 'https://evil.test/cover' }))
     assert.ok(!(await fs.readdir(path.dirname(result.filePath))).some(name => name.includes('.part')))
     assert.throws(() => transcode.validateMetadata({ title: 'bad\0tag' }))

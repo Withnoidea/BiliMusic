@@ -1,5 +1,5 @@
 // Deterministic real-Electron smoke test. Uses a fresh profile and silent audio, never user data.
-const { app, session, net, BrowserWindow, globalShortcut, dialog, shell, screen, ipcMain } = require('electron')
+const { app, session, net, BrowserWindow, globalShortcut, dialog, shell, screen, ipcMain, nativeImage } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -8,7 +8,7 @@ const http = require('node:http')
 const root = path.resolve(__dirname, '..')
 const packaged = process.argv.includes('--packaged')
 const releaseDir = process.argv.find(arg => arg.startsWith('--release-dir='))?.slice('--release-dir='.length) || 'release'
-const output = path.join(root, 'artifacts', process.argv.includes('--upgrade') ? (packaged ? 'qa-upgrade-packaged' : 'qa-upgrade') : packaged ? 'qa-packaged' : 'qa')
+const output = path.resolve(root, process.argv.find(arg => arg.startsWith('--output-dir='))?.slice('--output-dir='.length) || path.join('artifacts', process.argv.includes('--upgrade') ? (packaged ? 'qa-upgrade-packaged' : 'qa-upgrade') : packaged ? 'qa-packaged' : 'qa'))
 fs.mkdirSync(output, { recursive: true })
 // Importing main.js into the test Electron host does not bootstrap package metadata.
 const testedPackage = require(path.join(root, packaged ? `${releaseDir}/win-unpacked/resources/app.asar/package.json` : 'package.json'))
@@ -46,6 +46,8 @@ const updateRequests = [], externalUrls = []
 shell.openExternal = async url => { externalUrls.push(url) }
 net.fetch = async (url, options) => {
   const address = String(url)
+  const catalog = require('./fixtures/music-catalog.cjs')(address)
+  if (catalog) return catalog
   if (address.startsWith('https://www.oiapi.net/')) return Response.json({ code: 1, data: { items: [] } })
   if (address.startsWith('https://lrclib.net/')) return Response.json([])
   if (address.startsWith('https://test.bilivideo.com/')) return new Response(silent, { headers: { 'content-type': 'audio/mp4', 'content-length': String(silent.length) } })
@@ -58,7 +60,7 @@ net.fetch = async (url, options) => {
   }
   return originalFetch(url, options)
 }
-const cover = 'data:image/png;base64,' + fs.readFileSync(path.join(root, 'electron/icon.png')).toString('base64')
+const cover = nativeImage.createFromPath(path.join(root, 'electron/icon.png')).resize({ width: 64, height: 64 }).toDataURL()
 const track = { id: 'BVsmoketest', bvid: 'BVsmoketest', title: '深蓝电台 · 离线试音', artist: 'BiliMusic Lab', coverUrl: cover, duration: 25, videoUrl: '', playCount: 1, isLiked: true }
 app.on('browser-window-created', (_event, window) => {
   const wc = window.webContents
@@ -195,12 +197,14 @@ async function run() {
   fs.mkdirSync(localFolder)
   fs.copyFileSync(path.join(root, 'tests/fixtures/silence.m4a'), path.join(localFolder, 'Local playback.m4a'))
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [localFolder] })
-  const localLibrary = await js('window.electronAPI.localMusic.selectFolder()')
-  assert.equal(localLibrary.tracks.length, 1)
   await js("location.hash='/local-music'")
-  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 1 && document.querySelector(".am-track-row__main h3")?.textContent === "Local playback"'), 'selected local music folder')
+  await waitFor(() => js('!!document.querySelector(".local-library__folder-button") && !document.querySelector(".local-library__folder-button").disabled'), 'local folder action ready')
+  await physicalClick('document.querySelector(".local-library__folder-button")')
+  await waitFor(() => js('[...document.querySelectorAll(".am-track-row")].some(row => row.querySelector("h3")?.textContent === "Local playback")'), 'selected local music folder in the unified library')
+  const localLibrary = await js('window.electronAPI.localMusic.list()')
+  assert.equal(localLibrary.tracks.length, 1)
   const beforeFolderPlayback = playRequests
-  await js('document.querySelector(".am-track-row").click()')
+  await js('[...document.querySelectorAll(".am-track-row")].find(row => row.querySelector("h3")?.textContent === "Local playback").click()')
   await waitFor(() => js('window.__audioElements.at(-1)?.src.startsWith("bilimusic-local-audio://") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime > 0'), 'selected folder audio playback')
   const folderPlayback = await js(`(()=>{const audio=window.__audioElements.at(-1);return{src:audio?.src,paused:audio?.paused,currentTime:audio?.currentTime,readyState:audio?.readyState,networkState:audio?.networkState,errorCode:audio?.error?.code,errorMessage:audio?.error?.message,trackId:JSON.parse(localStorage.getItem('bilimusic_player_state')||'null')?.currentTrack?.id,text:document.body.innerText.slice(-350)}})()`)
   assert.ok(folderPlayback.src?.startsWith('bilimusic-local-audio://') && !folderPlayback.paused && folderPlayback.currentTime > 0, 'selected folder playback failed: ' + JSON.stringify(folderPlayback))
@@ -214,26 +218,26 @@ async function run() {
   const refresh = () => js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('换一换')).click()`)
   const seenTitles = new Set()
   for (let batch = 0; batch < 3; batch++) {
-    await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 18'), 'clean discovery batch')
+    await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 15'), 'clean discovery batch', 45000)
     const titles = await visibleTitles()
-    assert.equal(titles.length, 21)
+    assert.equal(titles.length, 18)
     assert.ok(titles.every(title => !seenTitles.has(title)), 'refresh must not repeat any visible song')
     titles.forEach(title => seenTitles.add(title))
     if (batch < 2) { await refresh(); await sleep(100) }
   }
-  assert.ok(apiRequests.some(url => url.includes('tids=3')), 'music-tag search requested')
+  assert.ok(apiRequests.some(url => url.includes('tids=3')), 'chart matching searches only the music category')
   await js(`location.hash='/recommend'`)
   await sleep(200)
-  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 18'), 'mixed recommendations')
-  assert.ok(apiRequests.some(url => url.includes('/top/rcmd?') && url.includes('fresh_idx=')))
+  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 15'), 'chart recommendations', 45000)
+  assert.ok(!apiRequests.some(url => url.includes('/top/rcmd?')), 'generic video recommendations must not enter the chart feed')
   const firstRecommended = await visibleTitles()
   const durations = await js('[...document.querySelectorAll(".am-track-row__duration")].map(e => e.textContent)')
   assert.ok(durations.every(value => { const seconds = value.split(':').reduce((n, part) => n * 60 + Number(part), 0); return seconds >= 60 && seconds <= 600 }))
   await refresh(); await sleep(100)
-  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 18'), 'refreshed recommendations')
+  await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 15'), 'refreshed recommendations', 45000)
   assert.ok((await visibleTitles()).every(title => !firstRecommended.includes(title)))
   await js('document.querySelectorAll(".am-track-row")[2].click()')
-  await waitFor(() => js('JSON.parse(localStorage.getItem("bilimusic_player_state")).queue.length === 18'), 'recommendation list queued')
+  await waitFor(() => js('JSON.parse(localStorage.getItem("bilimusic_player_state")).queue.length === 15'), 'recommendation list queued')
   await js('document.querySelectorAll(".am-track-row")[0].scrollIntoView({block: "start"})')
   await sleep(300)
   fs.writeFileSync(path.join(output, 'recommend-durations.png'), (await win.webContents.capturePage()).toPNG())
@@ -307,7 +311,7 @@ async function run() {
   await waitFor(() => js('location.hash === "#/playlists" && !document.body.textContent.includes("QA 完整歌单")'), 'deleted playlist removed and overview responsive')
   assert.equal(await js('JSON.parse(localStorage.getItem("bilimusic_playlists")).length'), 0)
   assert.equal(await js('JSON.parse(localStorage.getItem("bilimusic_playlists_deleted")).some(t => t.id === "qa-list")'), true, 'deletion tombstone retained for sync')
-  for (const route of ['discover', 'recommend', 'recent', 'favorites', 'downloads', 'import', 'search', 'playlists', 'settings']) {
+  for (const route of ['discover', 'recommend', 'recent', 'favorites', 'local-music', 'import', 'search', 'playlists', 'settings']) {
     await physicalClick(`document.querySelector('a[href="#/${route}"]')`)
     await waitFor(() => js(`location.hash === '#/${route}'`), 'native navigation after deletion: ' + route)
   }
@@ -326,6 +330,8 @@ async function run() {
   await js(`localStorage.setItem('bilimusic_playlists', '[]'); window.dispatchEvent(new Event('bilimusic:playlists-changed'))`)
   await waitFor(() => js('document.body.textContent.includes("歌单不存在")'), 'sync deletion while detail mounted')
   await physicalClick(`document.querySelector('a[href="#/settings"]')`)
+  await physicalClick(`[...document.querySelectorAll('.settings-nav button')].find(button => button.textContent.trim() === '关于')`)
+  await waitFor(() => js('!document.getElementById("about").hidden'), 'about settings category visible')
   await waitFor(() => js('document.body.textContent.includes("Withnoidea/BiliMusic")'), 'fork update source visible')
   const checkUpdateButton = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '检查更新')`
   await physicalClick(checkUpdateButton)

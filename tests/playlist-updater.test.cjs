@@ -60,6 +60,7 @@ function detailHarness(initial) {
     '@/contexts/PlayerContext': { usePlayer: () => ({ showToast() {} }) },
     '@/contexts/ImportContext': { useImport: () => ({ records: {} }) },
     '@/services/downloadManager': { isTrackDownloaded: () => false },
+    '@/components/layout/Sidebar': { CreatePlaylistDialog() {} },
     '@/components/AddToPlaylistButton': {}, '@/components/AppleMusicPage': {}, '@/utils/storage': storage,
   }, '\nexport { PlaylistDetail }', { window })
   function settle() {

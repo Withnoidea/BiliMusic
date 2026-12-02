@@ -16,6 +16,7 @@ function load(file, mocks = {}) {
     exports,
     require: name => {
       if (mocks[name]) return mocks[name]
+      if (name === 'node:fs') return { ...require(name), watch: () => ({ on() {}, close() {} }) }
       if (name === 'music-metadata') return { parseFile: (...args) => import('music-metadata').then(metadata => metadata.parseFile(...args)) }
       if (name.startsWith('.')) {
         const dependency = path.resolve(path.dirname(file), name + '.ts')
@@ -31,6 +32,8 @@ function load(file, mocks = {}) {
     TextDecoder,
     Uint8Array,
     process,
+    setTimeout,
+    clearTimeout,
   }
   vm.runInNewContext(source, context, { filename: file })
   return exports
@@ -168,7 +171,10 @@ test('local lyric matching searches and scores both title and artist', async () 
     getItem: key => cache.get(key) || null,
     setItem: (key, value) => cache.set(key, value),
   }
-  vm.runInNewContext(source, { exports, require, window, localStorage, console })
+  const library = {}
+  const librarySource = ts.transpileModule(readFileSync(path.resolve('src/utils/lyricLibrary.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  vm.runInNewContext(librarySource, { exports: library, require, window, localStorage })
+  vm.runInNewContext(source, { exports, require: name => name === '@/utils/lyricLibrary' ? library : require(name), window, localStorage, console })
 
   const localTrack = {
     id: 'local-test',

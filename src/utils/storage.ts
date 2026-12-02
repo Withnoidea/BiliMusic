@@ -19,6 +19,15 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   downloadFormat: 'mp3',
   autoPlay: true,
   showLyrics: true,
+  localNameSource: 'smart',
+  lyricFontSize: 30,
+  lyricAlignment: 'left',
+  lyricBlur: false,
+  lyricTranslation: true,
+  cloudAutoUpload: false,
+  cloudSyncAudio: true,
+  recommendAfterQueue: false,
+  libraryDensity: 'comfortable',
 }
 
 function notifySettingsChanged() {

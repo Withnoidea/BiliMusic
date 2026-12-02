@@ -1,0 +1,46 @@
+.app-dialog { position: fixed; inset: 0; width: 440px; max-width: calc(100vw - 36px); max-height: calc(100dvh - 48px); margin: auto; padding: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--color-border); border-radius: 19px; background: var(--color-card); color: var(--color-foreground); box-shadow: 0 24px 80px #00000026; font-family: var(--font-body); }
+.app-dialog::backdrop { background: #1a17234d; backdrop-filter: blur(6px); }
+[data-theme='dark'] .app-dialog::backdrop { background: #0000008c; }
+.app-dialog[open] { animation: app-dialog-enter .16s ease-out; }
+.app-dialog__header { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 27px 26px 22px; }
+.app-dialog__icon { flex: 0 0 43px; width: 43px; height: 43px; display: grid; place-items: center; border-radius: 13px; color: #c23864; background: color-mix(in srgb, var(--color-primary) 11%, var(--color-card)); }
+.app-dialog--danger .app-dialog__icon { color: #d7415f; background: #e34f6c12; }
+[data-theme='dark'] .app-dialog__icon { color: #ff9bb9; }
+.app-dialog__heading { min-width: 0; flex: 1; padding-right: 17px; }
+.app-dialog__heading h2 { margin: 1px 0 8px; font: 730 18px/1.45 var(--font-body); letter-spacing: -.025em; }
+.app-dialog__heading p { margin: 0; color: var(--color-muted-foreground); font: 400 12px/1.8 var(--font-body); overflow-wrap: anywhere; }
+.app-dialog__close { position: absolute; right: 15px; top: 15px; display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 50%; background: transparent; color: var(--color-muted-foreground); cursor: pointer; }
+.app-dialog__close:hover { color: var(--color-foreground); background: var(--color-background); }
+.app-dialog__body { min-width: 0; padding: 0 26px 23px; }
+.app-dialog__body:empty { display: none; }
+.app-dialog__detail { padding: 13px 15px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-background); color: var(--color-foreground); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-line; }
+.app-dialog__footer { display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding: 16px 24px; border-top: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-background) 55%, var(--color-card)); }
+.app-dialog__footer > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 37px; min-width: 78px; padding: 7px 15px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-card); color: var(--color-foreground); font: 600 12px/1.5 var(--font-body); cursor: pointer; }
+.app-dialog__footer > button:hover { background: var(--color-background); }
+.app-dialog__footer > button.is-primary { color: #fff; background: #bd345f; border-color: #bd345f; }
+.app-dialog__footer > button.is-danger { color: #fff; background: #c83955; border-color: #c83955; }
+.app-dialog__footer > button.is-primary:hover, .app-dialog__footer > button.is-danger:hover { filter: brightness(.92); }
+.app-dialog__footer > button:disabled { opacity: .4; cursor: not-allowed; }
+.app-dialog :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.app-dialog .playlist-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.app-dialog .playlist-field:last-child { margin-bottom: 0; }
+.app-dialog .playlist-field > span { color: var(--color-foreground); font-size: 12px; font-weight: 600; }
+.app-dialog .playlist-field input, .app-dialog .playlist-field textarea { width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-background); color: var(--color-foreground); font: 400 12px/1.6 var(--font-body); resize: vertical; }
+.app-dialog .playlist-field textarea { min-height: 90px; max-height: 180px; }
+.app-dialog .playlist-field :is(input, textarea):focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 16%, transparent); outline: none; }
+.app-dialog .text-caption { font: 400 11px/1.7 var(--font-body); }
+.app-dialog .text-body { font: 500 13px/1.7 var(--font-body); }
+.app-dialog--login { width: 405px; }
+.login-dialog-content { display: flex; flex-direction: column; align-items: center; gap: 20px; padding-bottom: 5px; }
+.app-dialog .add-playlist-track { padding: 12px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-background); }
+.app-dialog .add-playlist-track > div { width: 43px; height: 43px; border-radius: 8px; }
+.app-dialog .add-playlist-track strong { font-size: 12px; line-height: 1.7; }
+.app-dialog .add-playlist-track small { font-size: 11px; }
+.app-dialog .add-playlist-list { max-height: 280px; gap: 6px; padding: 2px 0; }
+.app-dialog .add-playlist-list button { min-height: 54px; padding: 9px 12px; border: 1px solid transparent; border-radius: 9px; background: transparent; }
+.app-dialog .add-playlist-list button:hover { transform: none; background: var(--color-background); border-color: var(--color-border); }
+.app-dialog .add-playlist-list strong { font-size: 12px; }
+.app-dialog .add-playlist-list small { font-size: 11px; }
+@keyframes app-dialog-enter { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app-dialog[open] { animation: none; } }
+@media (max-width: 700px) { .app-dialog { max-height: calc(100dvh - 28px); } .app-dialog__header { padding: 23px 21px 19px; } .app-dialog__body { padding-left: 21px; padding-right: 21px; } .app-dialog__footer { padding: 15px 20px; } }

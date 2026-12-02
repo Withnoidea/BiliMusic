@@ -8,6 +8,8 @@ const root = path.resolve(__dirname, '..')
 process.chdir(root)
 const { version } = require('../package.json')
 const releaseDir = (process.argv[2] || 'release').replaceAll('\\', '/').replace(/\/$/, '')
+const smokeReport = process.argv.find(arg => arg.startsWith('--smoke-report='))?.slice('--smoke-report='.length) || 'artifacts/qa-packaged/smoke-result.json'
+const localReport = process.argv.find(arg => arg.startsWith('--local-report='))?.slice('--local-report='.length) || 'artifacts/qa-local-ui-packaged/smoke-result.json'
 const archive = `${releaseDir}/win-unpacked/resources/app.asar`
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)])
 async function digest(file) {
@@ -25,11 +27,11 @@ async function verify() {
   assert.match(updateConfig, /owner: Withnoidea/)
   assert.match(updateConfig, /repo: BiliMusic/)
   assert.ok(!fs.readFileSync('dist-electron/main.js', 'utf8').includes('HanversionOvO/BiliMusic'), 'compiled updater must not reference upstream')
-  const smoke = JSON.parse(fs.readFileSync('artifacts/qa-packaged/smoke-result.json', 'utf8'))
+  const smoke = JSON.parse(fs.readFileSync(smokeReport, 'utf8'))
   assert.ok(smoke.passed && smoke.packaged, 'Packaged smoke test must pass')
   assert.equal(smoke.appVersion, version)
   assert.equal(smoke.testedAsarSha256, await digest(archive), 'Smoke test must match this exact ASAR')
-  const localSmoke = JSON.parse(fs.readFileSync('artifacts/qa-local-ui-packaged/smoke-result.json', 'utf8'))
+  const localSmoke = JSON.parse(fs.readFileSync(localReport, 'utf8'))
   assert.ok(localSmoke.passed && localSmoke.packaged, 'Packaged local-library UI smoke test must pass')
   assert.equal(localSmoke.version, version)
   assert.equal(localSmoke.testedAsarSha256, await digest(archive), 'Local-library smoke must match this exact ASAR')

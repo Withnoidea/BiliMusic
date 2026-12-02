@@ -6,10 +6,12 @@
  */
 
 import type { Track } from '@/types'
+import { getLyricPreference, saveLyricPreference } from '@/utils/lyricLibrary'
 
 export interface LyricLine {
   time: number
   text: string
+  translation?: string
 }
 
 export interface LyricResult {
@@ -160,6 +162,7 @@ const META_LINE = /^(ti|ar|al|by|offset|kana|tool|length):/i
 
 export function parseLrc(lrc: string): LyricLine[] {
   const out: LyricLine[] = []
+  const offset = Number(lrc.match(/\[offset:([+-]?\d+)\]/i)?.[1] || 0) / 1000
   for (const rawLine of lrc.split('\n')) {
     TIME_TAG.lastIndex = 0
     const times: number[] = []
@@ -173,9 +176,15 @@ export function parseLrc(lrc: string): LyricLine[] {
     if (!times.length) continue
     const text = rawLine.replace(TIME_TAG, '').trim()
     if (!text || META_LINE.test(text)) continue
-    for (const t of times) out.push({ time: t, text })
+    for (const t of times) out.push({ time: Math.max(0, t - offset), text })
   }
-  return out.sort((a, b) => a.time - b.time)
+  const grouped = new Map<number, LyricLine>()
+  for (const line of out.sort((a, b) => a.time - b.time)) {
+    const previous = grouped.get(line.time)
+    if (!previous) grouped.set(line.time, line)
+    else if (previous.text !== line.text && !previous.translation?.split('\n').includes(line.text)) previous.translation = [previous.translation, line.text].filter(Boolean).join('\n')
+  }
+  return [...grouped.values()]
 }
 
 function plainToLines(plain: string): LyricLine[] {
@@ -268,6 +277,7 @@ async function searchBestCandidates(track: Track): Promise<LyricCandidate[]> {
   }
 
   return [...seen.values()]
+    .filter(candidate => !track.isLocal || !artist || dice(candidate.artistName, artist) >= 0.3)
     .map(candidate => ({ candidate, score: scoreCandidate(candidate, ctx) }))
     .filter(({ candidate, score }) => score >= 120 && (
       normIncludes(ctx.rawTitle, candidate.trackName) || dice(candidate.trackName, ctx.clean) >= 0.35 || ctx.quoted.some(title => dice(candidate.trackName, title) >= 0.6)
@@ -346,7 +356,9 @@ export function clearLyricCache(trackId: string): void {
 }
 
 export async function getLyricForTrack(track: Track): Promise<LyricResult | null> {
-  const signature = JSON.stringify([track.title, track.artist, Math.round(track.duration || 0), track.lyricSearchQuery])
+  const manual = getLyricPreference(track)?.result
+  if (manual) return manual
+  const signature = JSON.stringify([track.title, track.artist, Math.round(track.duration || 0), track.lyricSearchQuery, 'identity-v4'])
   const key = `${track.id}:${signature}`
   const pending = pendingRequests.get(key)
   if (pending) return pending
@@ -355,7 +367,7 @@ export async function getLyricForTrack(track: Track): Promise<LyricResult | null
   const request = (async () => {
     const entry = readCache()[track.id]
     if (entry?.status === 'ok' && entry.manual) return entry.result
-    if (track.isLocal) {
+    if (track.isLocal && /^local-[a-f0-9]{64}$/.test(track.id)) {
       const local = await window.electronAPI?.localMusic?.getLyrics?.(track.id).catch(() => null)
       if (local?.content) {
         const candidate = { id: track.id, songId: track.id, mid: '', trackName: track.title, artistName: track.artist, albumName: track.album || '', duration: track.duration, image: '' }
@@ -404,5 +416,19 @@ export async function chooseLyricCandidate(trackId: string, record: LyricCandida
   const data = await oiGetLyric(record.songId)
   const result = lyricToResult(record, data.content, data.instrumental || record.instrumental)
   if (result && generation === generations.get(trackId)) cacheOk(trackId, result, '', true)
+  if (result && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') setTimeout(() => window.dispatchEvent(new CustomEvent('bilimusic:lyric-match-changed', { detail: trackId })), 0)
   return result
+}
+
+export function importLyricLrc(track: Track, content: string) {
+  if (content.length > 60000) throw new Error('歌词文件过大，请选择 60,000 字符以内的 LRC')
+  const lines = parseLrc(content)
+  if (!lines.length) throw new Error('没有找到有效的 LRC 时间轴，请检查文件内容')
+  const result: LyricResult = { lines, synced: true, instrumental: false, trackName: track.title, artistName: track.artist, sourceId: 'imported', source: 'local' }
+  saveLyricPreference(track, { result })
+}
+
+export function exportLyricLrc(result: LyricResult, offset = 0) {
+  const time = (value: number) => { const seconds = Math.max(0, value - offset); return `[${String(Math.floor(seconds / 60)).padStart(2, '0')}:${(seconds % 60).toFixed(2).padStart(5, '0')}]` }
+  return result.lines.map(line => `${time(line.time)}${line.text}${line.translation ? `\n${time(line.time)}${line.translation}` : ''}`).join('\n')
 }

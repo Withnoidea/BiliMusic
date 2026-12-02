@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { X, Loader2, Smartphone, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react'
+import { Loader2, Smartphone, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react'
+import AppDialog from '@/components/AppDialog'
 import QRCode from 'qrcode'
 import { generateQrCode, pollQrCode } from '@/services/api'
 
@@ -134,52 +135,9 @@ export default function LoginDialog({ onClose, onSuccess }: LoginDialogProps) {
     return () => { ++generation.current; stopPolling() }
   }, [generate, stopPolling])
 
-  // ESC 关闭
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
-
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.4)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-      }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
-    >
-      <div
-        className="glass-panel-heavy"
-        style={{
-          width: 360,
-          padding: 'var(--space-2xl)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 'var(--space-lg)',
-          animation: 'fadeIn 250ms var(--easing-spring)',
-        }}
-      >
-        <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 className="text-h2">BiliBili 扫码登录</h2>
-          <button
-            onClick={onClose}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--color-muted)', padding: 4 }}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
+    <AppDialog title='BiliBili 扫码登录' description='使用手机确认登录，账号凭据仅保存在本机。' icon={<Smartphone size={21} />} onClose={onClose} className='app-dialog--login'>
+      <div className='login-dialog-content'>
         {/* QR Code Area */}
         <div
           style={{
@@ -305,6 +263,6 @@ export default function LoginDialog({ onClose, onSuccess }: LoginDialogProps) {
           to { transform: rotate(360deg); }
         }
       `}</style>
-    </div>
+    </AppDialog>
   )
 }

@@ -37,6 +37,7 @@ platform/HarmonyOS/oh_modules
 /platform/HarmonyOS/dependencies
 
 # Isolated Electron QA profiles (generated; never publish browser/session data)
+/artifacts/qa-*/profile-*/
 /artifacts/qa/profile-*/
 /artifacts/qa-packaged/profile-*/
 
@@ -49,3 +50,17 @@ platform/HarmonyOS/oh_modules
 /artifacts/qa-local-ui-packaged/profile-*/
 /artifacts/qa-local-playback/profile-*/
 /artifacts/startup-diagnosis/profile-*/
+/artifacts/qa-settings-cloud/profile-*/
+/artifacts/qa-settings-cloud-packaged/profile-*/
+/artifacts/qa-settings-regression/profile-*/
+/artifacts/qa-ui-polish/profile-*/
+/artifacts/qa-ui-polish-baseline/profile-*/
+/artifacts/qa-ui-polish-packaged/profile-*/
+/artifacts/qa-ui-polish-regression/profile-*/
+/artifacts/qa-ui-polish-local/profile-*/
+/artifacts/qa-settings-local/profile-*/
+
+/artifacts/qa-cloud-portable/profile-*/
+/artifacts/qa-cloud-portable-packaged/profile-*/
+/artifacts/qa-cloud-portable/fixture.wav
+/artifacts/qa-cloud-portable-packaged/fixture.wav

@@ -11,7 +11,7 @@ if (process.argv.includes('--inspect-ui')) process.argv.push('--debug')
 const root = path.resolve(__dirname, '..')
 const packaged = process.argv.includes('--packaged')
 const releaseDir = process.argv.find(argument => argument.startsWith('--release-dir='))?.slice('--release-dir='.length) || 'release'
-const output = path.join(root, 'artifacts', packaged ? 'qa-local-ui-packaged' : 'qa-local-ui')
+const output = path.resolve(root, process.argv.find(arg => arg.startsWith('--output-dir='))?.slice('--output-dir='.length) || path.join('artifacts', packaged ? 'qa-local-ui-packaged' : 'qa-local-ui'))
 fs.mkdirSync(output, { recursive: true })
 const profile = fs.mkdtempSync(path.join(output, 'profile-'))
 app.setPath('appData', profile)
@@ -40,6 +40,8 @@ const failures = []
 const originalFetch = net.fetch.bind(net)
 net.fetch = async (input, options) => {
   const address = String(input)
+  const catalog = require('./fixtures/music-catalog.cjs')(address)
+  if (catalog) return catalog
   if (address.startsWith('https://www.oiapi.net/')) {
     lyricRequests++
     throw new Error('QA primary provider unavailable')
@@ -88,7 +90,7 @@ async function run() {
   await app.whenReady()
   await waitFor(() => BrowserWindow.getAllWindows().some(window => window.webContents.getURL().startsWith('app://local/')), 'main window')
   const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL().startsWith('app://local/'))
-  const js = code => window.webContents.executeJavaScript(code, true)
+  const js = code => window.webContents.executeJavaScript(code, true).catch(error => { console.error('FAILED SCRIPT', code); throw error })
   const screenshot = async name => fs.writeFileSync(path.join(output, name + '.png'), (await window.webContents.capturePage()).toPNG())
   const visibleLyrics = async text => {
     await waitFor(() => js(`(() => {
@@ -117,7 +119,7 @@ async function run() {
   window.setSize(1280, 840)
   await sleep(350)
   await waitFor(() => js('[...document.querySelectorAll(".am-track-row__cover img")].filter(image => image.getBoundingClientRect().top < innerHeight - 100).every(image => image.complete && image.naturalWidth > 0)'), 'embedded artwork is rendered')
-  const colors = await js('(() => { const style = getComputedStyle(document.querySelector(".local-library__hero > button")); return { text:style.color, background:style.backgroundColor }; })()')
+  const colors = await js('(() => { const style = getComputedStyle(document.querySelector(".local-library__hero-actions .am-action")); return { text:style.color, background:style.backgroundColor }; })()')
   const luminance = color => color.match(/[\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4).reduce((total, value, index) => total + value * [.2126, .7152, .0722][index], 0)
   const contrast = (Math.max(luminance(colors.text), luminance(colors.background)) + .05) / (Math.min(luminance(colors.text), luminance(colors.background)) + .05)
   assert.ok(contrast >= 4.5, JSON.stringify({ colors, contrast }))
@@ -189,6 +191,7 @@ async function run() {
     testedAsarSha256: packaged ? createHash('sha256').update(require('original-fs').readFileSync(archive)).digest('hex') : null,
     checks: ['real metadata duration in every row', 'embedded title artist album and artwork', 'combined artist and album search', 'filtered play-all queue', 'audio format filter', 'offline sidecar LRC', 'embedded lyrics', 'QQ outage falls back to LRCLIB', 'same-track retry after network recovery', 'manual lyric selection', '720px and 680px duration visibility', 'light and dark themes', 'primary action contrast at least 4.5:1', '100-row initial rendering limit', '109-song complete queue', 'load-more pagination', 'no renderer errors'],
   }
+  fs.writeFileSync(path.join(output, 'smoke-error.txt'), '')
   fs.writeFileSync(path.join(output, 'smoke-result.json'), JSON.stringify(result, null, 2) + '\n')
   console.log('LOCAL MUSIC SMOKE PASS', JSON.stringify(result))
   if (!process.argv.includes('--interactive')) app.exit(0)

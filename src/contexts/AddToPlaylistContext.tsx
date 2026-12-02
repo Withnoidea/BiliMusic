@@ -1,114 +1,45 @@
-import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Music, X } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Check, Music } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import AppDialog from '@/components/AppDialog'
 import { addTrackToPlaylist, loadPlaylists, PLAYLISTS_CHANGED_EVENT } from '@/utils/storage'
 import type { Playlist, Track } from '@/types'
 
-interface AddToPlaylistContextValue {
-  openAddToPlaylist: (track: Track) => void
-}
-
+interface AddToPlaylistContextValue { openAddToPlaylist: (track: Track) => void }
 const AddToPlaylistContext = createContext<AddToPlaylistContextValue | null>(null)
 
 export function AddToPlaylistProvider({ children }: { children: ReactNode }) {
   const [track, setTrack] = useState<Track | null>(null)
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists())
   const [addedId, setAddedId] = useState<string | null>(null)
-
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     const sync = () => setPlaylists(loadPlaylists())
     window.addEventListener(PLAYLISTS_CHANGED_EVENT, sync)
     window.addEventListener('storage', sync)
-    return () => {
-      window.removeEventListener(PLAYLISTS_CHANGED_EVENT, sync)
-      window.removeEventListener('storage', sync)
-    }
+    return () => { clearTimeout(timer.current); window.removeEventListener(PLAYLISTS_CHANGED_EVENT, sync); window.removeEventListener('storage', sync) }
   }, [])
-
-  const close = useCallback(() => {
-    setTrack(null)
-    setAddedId(null)
+  const close = useCallback(() => { clearTimeout(timer.current); setTrack(null); setAddedId(null) }, [])
+  const openAddToPlaylist = useCallback((next: Track) => {
+    clearTimeout(timer.current); setPlaylists(loadPlaylists()); setAddedId(null); setTrack(next)
   }, [])
-
-  const openAddToPlaylist = useCallback((nextTrack: Track) => {
-    setPlaylists(loadPlaylists())
-    setAddedId(null)
-    setTrack(nextTrack)
-  }, [])
-
   const choose = useCallback((playlist: Playlist) => {
     if (!track) return
     addTrackToPlaylist(playlist.id, track)
     setAddedId(playlist.id)
-    setTimeout(close, 520)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(close, 520)
   }, [close, track])
-
-  return (
-    <AddToPlaylistContext.Provider value={{ openAddToPlaylist }}>
-      {children}
-      <AnimatePresence>
-        {track && (
-          <motion.div
-            className="add-playlist-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onMouseDown={close}
-          >
-            <motion.div
-              className="add-playlist-popover"
-              initial={{ opacity: 0, y: 14, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 14, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <div className="add-playlist-popover__head">
-                <div>
-                  <p>Add to Playlist</p>
-                  <h3>添加至歌单</h3>
-                </div>
-                <button type="button" onClick={close} aria-label="关闭">
-                  <X size={17} />
-                </button>
-              </div>
-
-              <div className="add-playlist-track">
-                <div>{track.coverUrl ? <img src={track.coverUrl} alt="" /> : <Music size={20} />}</div>
-                <span>
-                  <strong>{track.title}</strong>
-                  <small>{track.artist}</small>
-                </span>
-              </div>
-
-              <div className="add-playlist-list">
-                {playlists.length === 0 ? (
-                  <div className="add-playlist-empty">还没有歌单，请先在侧边栏新建歌单。</div>
-                ) : playlists.map((playlist) => {
-                  const already = playlist.tracks.some(t => t.id === track.id)
-                  const justAdded = addedId === playlist.id
-                  return (
-                    <button key={playlist.id} type="button" onClick={() => choose(playlist)}>
-                      <span>
-                        <strong>{playlist.name}</strong>
-                        <small>{playlist.tracks.length} 首歌曲</small>
-                      </span>
-                      {(already || justAdded) && <Check size={16} />}
-                    </button>
-                  )
-                })}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </AddToPlaylistContext.Provider>
-  )
+  return <AddToPlaylistContext.Provider value={{ openAddToPlaylist }}>{children}{track && <AppDialog title='添加至歌单' description='为这首歌选择一个收藏位置。' icon={<Music size={21} />} onClose={close}>
+    <div className='add-playlist-track'><div>{track.coverUrl ? <img src={track.coverUrl} alt='' /> : <Music size={20} />}</div><span><strong>{track.title}</strong><small>{track.artist}</small></span></div>
+    <div className='add-playlist-list'>{playlists.length === 0 ? <div className='add-playlist-empty'>还没有歌单，请先在侧边栏新建歌单。</div> : playlists.map(playlist => {
+      const added = playlist.tracks.some(item => item.id === track.id) || addedId === playlist.id
+      return <button key={playlist.id} type='button' onClick={() => choose(playlist)}><span><strong>{playlist.name}</strong><small>{playlist.tracks.length} 首歌曲</small></span>{added && <Check size={16} />}</button>
+    })}</div>
+  </AppDialog>}</AddToPlaylistContext.Provider>
 }
 
 export function useAddToPlaylist() {
-  const ctx = useContext(AddToPlaylistContext)
-  if (!ctx) throw new Error('useAddToPlaylist must be used within AddToPlaylistProvider')
-  return ctx
+  const context = useContext(AddToPlaylistContext)
+  if (!context) throw new Error('useAddToPlaylist must be used within AddToPlaylistProvider')
+  return context
 }

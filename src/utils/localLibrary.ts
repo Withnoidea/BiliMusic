@@ -1,4 +1,27 @@
 import type { Track } from '@/types'
+import type { DownloadedTrack } from '@/services/downloadManager'
+
+export function mergeLocalMusic(folder: Track[], downloaded: DownloadedTrack[], available: Array<{ id: string; fileKey: string }>): Track[] {
+  const byDownloadId = new Map(downloaded.map(track => [track.id, track]))
+  const byFile = new Map(available.map(item => [item.fileKey, item.id]))
+  const used = new Set<string>()
+  const usedFiles = new Set(folder.map(track => track.fileKey).filter(Boolean))
+  const merged: Track[] = folder.map(track => {
+    const downloadId = track.fileKey ? byFile.get(track.fileKey) : undefined
+    if (downloadId) used.add(downloadId)
+    const saved = downloadId ? byDownloadId.get(downloadId) : undefined
+    return { ...track, cloudId: track.cloudId || saved?.cloudId, cloudFilename: track.cloudFilename || saved?.cloudFilename, cloudSize: track.cloudSize || saved?.cloudSize, downloadId, localSource: downloadId ? 'both' as const : 'folder' as const }
+  })
+  for (const item of available) {
+    if (used.has(item.id) || usedFiles.has(item.fileKey)) continue
+    const track = byDownloadId.get(item.id)
+    if (!track) continue
+    used.add(item.id)
+    usedFiles.add(item.fileKey)
+    merged.push({ ...track, fileKey: item.fileKey, downloadId: track.id, localSource: 'download', audioFormat: track.localFilename.split('.').pop()?.toUpperCase() })
+  }
+  return merged
+}
 
 export type LocalLibrarySort = 'title' | 'artist' | 'album' | 'duration'
 

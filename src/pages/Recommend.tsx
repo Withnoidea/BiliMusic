@@ -24,6 +24,7 @@ function songToTrack(s: VideoInfo): Track {
     title: s.title,
     artist: s.ownerName,
     album: s.album,
+    recommendation: s.recommendation,
     coverUrl: s.pic,
     duration: s.duration,
     videoUrl: `https://www.bilibili.com/video/${s.bvid}`,
@@ -46,9 +47,10 @@ export default function Recommend() {
   const requestId = useRef(0)
   useEffect(() => {
     const request = ++requestId.current
+    const controller = new AbortController()
     setLoading(true)
     setError(null)
-    void getMusicFeed({ mode: 'recommend', seed: nextFeedSeed(), seenTrackIds, recentTracks: loadRecentTracks(), limit: 21 })
+    void getMusicFeed({ mode: 'recommend', signal: controller.signal, seed: nextFeedSeed(), seenTrackIds, recentTracks: loadRecentTracks(), limit: 18 })
       .then(data => {
         if (request !== requestId.current) return
         // Only the committed, visible batch counts as seen (not stale requests).
@@ -60,7 +62,7 @@ export default function Recommend() {
         if (request === requestId.current) setError(reason instanceof Error ? reason.message : '推荐加载失败，请重试')
       })
       .finally(() => { if (request === requestId.current) setLoading(false) })
-    return () => { ++requestId.current }
+    return () => { ++requestId.current; controller.abort() }
   }, [batch])
 
   const handlePlay = useCallback((song: VideoInfo, list: VideoInfo[]) => {
@@ -79,15 +81,16 @@ export default function Recommend() {
   return (
     <MusicPageShell>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <span className="text-caption">猜你喜欢 · 音乐动态 · 最近收听的相关歌曲</span>
+        <span className="text-caption">榜单选曲 · 优先你最近听过的歌手</span>
         <ActionButton tone="subtle" disabled={loading} onClick={() => setBatch(value => value + 1)}>
           <RefreshCw size={16} /> {loading ? '加载中' : '换一换 / 刷新'}
         </ActionButton>
       </div>
       <MusicHero
+        compact
         eyebrow="For You"
         title="推荐"
-        subtitle="融合 B站个性化推荐、新歌动态与收听偏好。登录后可获取更多专属推荐。"
+        subtitle="在公开热歌、新歌榜中寻找你可能喜欢的歌曲。只收录歌名、歌手、版本与时长匹配的 B站单曲。"
         image={heroSong?.pic}
         tone="red"
         action={(

@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "./settings.css";
+@import "./dialogs.css";
+@import "./localMusic.css";
+@import "./libraryWorkspace.css";
 
 /* ===== Design Tokens ===== */
 
@@ -237,25 +241,32 @@
 }
 
 html {
+  height: 100%;
+  overflow: clip;
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 body {
+  height: 100%;
   font-family: var(--font-body);
   color: var(--color-foreground);
   background: var(--color-background);
   line-height: 1.5;
-  overflow: hidden;
+  overflow: clip;
   user-select: none;
 }
 
 #root {
+  position: fixed;
+  inset: 0;
   height: 100vh;
   width: 100vw;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: clip;
 }
 
 /* ===== Scrollbar ===== */
@@ -4121,11 +4132,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-primary);
 .local-library { min-width: 0; color: var(--color-foreground); }
 .local-library__hero { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 8px 0 28px; }
 .local-library__identity { display: flex; align-items: center; gap: 23px; min-width: 0; }
-.local-library__record { position: relative; flex: 0 0 100px; width: 100px; height: 112px; display: grid; place-items: center; overflow: hidden; border-radius: 5px 13px 13px 5px; color: var(--color-primary); background: var(--color-card); border: 1px solid var(--color-border); border-left: 5px solid var(--color-primary); box-shadow: 0 8px 22px #18191c0a; }
-.local-library__record::before, .local-library__record::after { content: ''; position: absolute; width: 76px; height: 76px; border: 1px solid var(--color-border); border-radius: 50%; }
-.local-library__record::after { width: 54px; height: 54px; }
-.local-library__record > svg { z-index: 1; background: var(--color-card); padding: 3px; box-sizing: content-box; }
-.local-library__record img { position: absolute; width: 100%; height: 100%; object-fit: cover; z-index: 2; }
 .local-library__eyebrow { display: flex; align-items: center; gap: 6px; color: var(--color-muted-foreground); font-size: 11px; font-weight: 650; letter-spacing: .08em; margin: 0 0 7px; }
 .local-library h1 { font-family: var(--font-body); font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -.045em; line-height: 1.2; margin: 0; }
 .local-library__description { margin: 9px 0 12px; color: var(--color-muted-foreground); font-size: 12px; line-height: 1.6; }
