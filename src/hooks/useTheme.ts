@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { ThemeMode } from '@/types'
-import { readStoredItem, writeStoredItem } from '@/utils/persistentStorage'
+import { readStoredItem, writeStoredItem } from '@/utils/storage'
 
 const THEME_MODE_KEY = 'theme-mode'
 

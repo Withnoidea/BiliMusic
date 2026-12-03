@@ -1,5 +1,20 @@
 import type { AppSettings, Playlist, Tombstone, Track } from '@/types'
-import { readStoredItem, writeStoredItem } from '@/utils/persistentStorage'
+
+export function readStoredItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+export function writeStoredItem(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Ignore storage failures; the current desktop renderer uses localStorage.
+  }
+}
 
 const RECENT_KEY = 'bilimusic_recent'
 const FAVORITES_KEY = 'bilimusic_favorites'

@@ -21,7 +21,7 @@
 ## 客户端行为
 
 - 检测到更高的外壳版本时优先升级整包，避免只热更界面而遗漏扫码、窗口等主进程修复。
-- Windows/Linux 打包版通过 electron-updater 下载整包；未签名 macOS、鸿蒙及未打包运行时引导到本 fork 发布页手动下载。
+- Windows/Linux 打包版通过 electron-updater 下载整包；未签名 macOS 及未打包运行时引导到本 fork 发布页手动下载。
 - 外壳满足要求时才下发界面补丁，验证文件名和 SHA-512 后暂存，可立即重载或下次启动生效。补丁未回报启动成功则回滚。
 - `minShellVersion` 默认当前 package 版本。只有确认旧外壳兼容时才通过 `OTA_MIN_SHELL` 降低，不应默认设置为 1.0.0。
 - OTA 使用 `userData/ota/Withnoidea-BiliMusic` 独立目录；旧上游补丁不再加载，过期或低于内置版本的补丁也不加载。不删除歌单、下载或登录数据。

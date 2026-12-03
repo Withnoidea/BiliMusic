@@ -17,7 +17,6 @@ import { assertTrustedSender, grantDirectory, downloadDirectory, validateAbsolut
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
-const isHarmonyOS = (process.platform as string) === 'openharmony'
 
 // 单实例锁：防止多开多个 exe 进程
 const gotTheLock = app.requestSingleInstanceLock()
@@ -32,18 +31,16 @@ if (!gotTheLock) {
 // userData，导致歌单/收藏/登录态（localStorage + Cookie）在两套存储间互相看不见——
 // 例如 dev 里导入的歌单，打包版里"消失"。统一到固定目录即可跨构建共享；
 // 同时把旧打包版目录（BiliMusic）的数据一次性迁移过来，避免已有数据丢失。
-if (!isHarmonyOS) {
-  const userDataDir = path.join(app.getPath('appData'), 'bilimusic')
-  app.setPath('userData', userDataDir)
-  const legacyDir = path.join(app.getPath('appData'), 'BiliMusic')
-  try {
-    if (!fs.existsSync(userDataDir) && fs.existsSync(legacyDir)) {
-      fs.cpSync(legacyDir, userDataDir, { recursive: true })
-      console.log('[BiliMusic] 已迁移旧目录数据:', legacyDir, '→', userDataDir)
-    }
-  } catch {
-    // 迁移失败不阻塞启动（首次无旧数据时正常跳过）
+const userDataDir = path.join(app.getPath('appData'), 'bilimusic')
+app.setPath('userData', userDataDir)
+const legacyDir = path.join(app.getPath('appData'), 'BiliMusic')
+try {
+  if (!fs.existsSync(userDataDir) && fs.existsSync(legacyDir)) {
+    fs.cpSync(legacyDir, userDataDir, { recursive: true })
+    console.log('[BiliMusic] 已迁移旧目录数据:', legacyDir, '→', userDataDir)
   }
+} catch {
+  // 迁移失败不阻塞启动（首次无旧数据时正常跳过）
 }
 
 // 生产环境用自定义 app:// 协议加载渲染层：file:// 下 ESM(type=module) 脚本会被
@@ -135,7 +132,7 @@ function loadAppIcon(fileName = 'icon.png') {
 }
 
 function createTrayIcon() {
-  const trayIcon = isHarmonyOS ? loadAppIcon('tray.png') : loadAppIcon()
+  const trayIcon = loadAppIcon()
   // 托盘图标尺寸较小，缩放到 32px 以兼顾标准与高 DPI 显示
   return trayIcon.resize({ width: 32, height: 32 })
 }
@@ -406,7 +403,6 @@ function secureAuxiliaryHtml(html: string): string {
 }
 
 function createTrayWindow() {
-  if (isHarmonyOS) return null
   if (trayWindow) return trayWindow
   trayWindowReady = false
   trayWindow = new BrowserWindow({
@@ -473,7 +469,6 @@ function showTrayWindowAt(x: number, y: number) {
 }
 
 function toggleTrayWindow() {
-  if (isHarmonyOS) return
   if (!tray) return
   const win = createTrayWindow()
   if (!win) return
@@ -501,10 +496,8 @@ function createTray() {
   tray.setToolTip('BiliMusic')
   tray.on('click', showMainWindow)
   tray.on('double-click', showMainWindow)
-  if (!isHarmonyOS) {
-    tray.on('right-click', toggleTrayWindow)
-    createTrayWindow()
-  }
+  tray.on('right-click', toggleTrayWindow)
+  createTrayWindow()
 }
 
 function hideToTray() {
@@ -924,7 +917,7 @@ function createWindow() {
     minimizable: true,
     maximizable: true,
     closable: true,
-    ...(!isHarmonyOS ? { titleBarStyle: 'hidden' as const } : {}),
+    titleBarStyle: 'hidden',
     backgroundColor: '#F6F7F9',
     icon: loadAppIcon(),
     webPreferences: {
@@ -997,17 +990,6 @@ ipcMain.on('window:toggle-fullscreen', () => {
   mainWindow.webContents.send('window:fullscreen-change', next)
   mainWindow.webContents.send('window:maximized-change', Boolean(mainWindow.isMaximized() || next))
 })
-ipcMain.on('window:set-button-visibility', (_event, visible: boolean) => {
-  if (!isHarmonyOS) return
-  const next = Boolean(visible)
-  const setWindowButtonVisibility = (mainWindow as unknown as {
-    setWindowButtonVisibility?: (visible: boolean) => void
-  } | null)?.setWindowButtonVisibility
-  if (typeof setWindowButtonVisibility === 'function') {
-    setWindowButtonVisibility.call(mainWindow, next)
-  }
-  mainWindow?.setTitle(`__BILIMUSIC_WINDOW_BUTTONS__:${next ? 'show' : 'hide'}`)
-})
 ipcMain.handle('window:isFullscreen', () => Boolean(mainWindow?.isFullScreen()))
 ipcMain.on('tray:player-state', (_event, state: TrayPlayerState) => {
   trayPlayerState = {
@@ -1023,25 +1005,6 @@ ipcMain.on('tray:player-state', (_event, state: TrayPlayerState) => {
 })
 ipcMain.on('tray:command', (_event, command: TrayCommand) => sendTrayCommand(command))
 ipcMain.handle('tray:get-state', () => trayPlayerState)
-ipcMain.on('persistent-storage:get', (event, key: string) => {
-  if (typeof key !== 'string') {
-    event.returnValue = null
-    return
-  }
-  event.returnValue = readPersistentStore()[key] ?? null
-})
-ipcMain.on('persistent-storage:set', (_event, key: string, value: string) => {
-  if (typeof key !== 'string' || typeof value !== 'string') return
-  const store = readPersistentStore()
-  store[key] = value
-  writePersistentStore(store)
-})
-ipcMain.on('persistent-storage:remove', (_event, key: string) => {
-  if (typeof key !== 'string') return
-  const store = readPersistentStore()
-  delete store[key]
-  writePersistentStore(store)
-})
 // 用系统默认浏览器打开外部链接（仅放行 http/https，避免任意协议执行）
 // 打开本地文件夹或文件
 ipcMain.handle('dialog:openDirectory', async (event) => {
@@ -1099,7 +1062,7 @@ app.whenReady().then(async () => {
       try {
         return await net.fetch(pathToFileURL(filePath).toString())
       } catch (err) {
-        // 关键诊断：鸿蒙上若读沙箱 asar 失败会在此命中（filePath 含 .asar）
+        // 记录包内资源读取失败，便于定位 OTA 回退问题。
         console.log('[BiliMusic-OTA] app:// fetch FAILED:', filePath, '—', err instanceof Error ? err.message : String(err))
         throw err
       }
@@ -1124,14 +1087,8 @@ app.whenReady().then(async () => {
       mainWindow?.loadURL('app://local/index.html')
     },
   })
-  if (isHarmonyOS) {
-    // OpenHarmony 上窗口显示/隐藏与托盘强相关，需先创建托盘再创建主窗口。
-    createTray()
-    createWindow()
-  } else {
-    createWindow()
-    createTray()
-  }
+  createWindow()
+  createTray()
 })
 
 app.on('window-all-closed', () => {

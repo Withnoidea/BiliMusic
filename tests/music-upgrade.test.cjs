@@ -79,7 +79,7 @@ test('chart refresh admits only matched songs, preserves provenance and never re
 
 test('default settings migrate to MP3 while an explicit M4A preference survives', () => {
   let raw = '{}'
-  const storage = load('src/utils/storage.ts', { '@/utils/persistentStorage': { readStoredItem: () => raw } })
+  const storage = load('src/utils/storage.ts', { globals: { localStorage: { getItem: () => raw, setItem() {} } } })
   assert.equal(storage.loadAppSettings().downloadFormat, 'mp3')
   raw = '{"downloadFormat":"m4a"}'
   assert.equal(storage.loadAppSettings().downloadFormat, 'm4a')

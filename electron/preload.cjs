@@ -93,12 +93,6 @@ const playlistApi = {
     ipcRenderer.invoke('playlist:qq', id),
 }
 
-const persistentStorage = {
-  getItem: (key) => ipcRenderer.sendSync('persistent-storage:get', key),
-  setItem: (key, value) => ipcRenderer.send('persistent-storage:set', key, value),
-  removeItem: (key) => ipcRenderer.send('persistent-storage:remove', key),
-}
-
 const desktopLyrics = {
   // 渲染进程推送歌词状态（可见性、当前行、样式等）
   setState: (patch) => ipcRenderer.send('desktop-lyrics:set-state', patch),
@@ -133,7 +127,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
   toggleFullscreen: () => ipcRenderer.send('window:toggle-fullscreen'),
   isFullscreen: () => ipcRenderer.invoke('window:isFullscreen'),
-  setWindowButtonVisibility: (visible) => ipcRenderer.send('window:set-button-visibility', Boolean(visible)),
   onMaximizedChange: (callback) => {
     const listener = (_event, value) => callback(Boolean(value))
     ipcRenderer.on('window:maximized-change', listener)
@@ -169,8 +162,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   webdavGet: (relPath) => ipcRenderer.invoke('cloud:get', relPath),
   webdavPut: (relPath, content, etag) => ipcRenderer.invoke('cloud:put', relPath, content, etag ? { etag } : { createOnly: true }),
   clearWebdav: () => ipcRenderer.invoke('cloud:clear'),
-  platform: process.platform,
-  persistentStorage,
   desktopLyrics,
   biliApi,
   lyricsApi,

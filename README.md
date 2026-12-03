@@ -37,10 +37,7 @@
 
 **下载更新：** [v1.4.0 正式版](https://github.com/Withnoidea/BiliMusic/releases/tag/v1.4.0)。本次提供 Windows x64 安装版和便携版。新增主进程接口，旧版需升级**完整安装包**；OTA 最低外壳版本为 `1.4.0`。更新前退出旧版；便携版请解压到新目录。
 
-<p align="center"><img src="./docs/screenshots/08-chart-discovery.png" alt="榜单匹配推荐：展示歌曲、歌手及榜单名次（隔离测试示例）" width="90%" /></p>
-<p align="center"><img src="./docs/screenshots/09-local-artwork.png" alt="本地音乐：简洁顶部与内嵌、QQ、网易云封面联动（隔离测试示例）" width="90%" /></p>
-
-截图使用隔离测试曲目展示界面。榜单、封面和歌词取决于公开服务、歌曲信息及网络；匹配不确定时保留空状态。在线补封面只查询歌曲信息，不上传本地音频。使用说明见 [榜单与封面](docs/DISCOVERY_ARTWORK.md)、[完整云同步](docs/CLOUD_SYNC.md)。
+榜单、封面和歌词取决于公开服务、歌曲信息及网络；匹配不确定时保留空状态。在线补封面只查询歌曲信息，不上传本地音频。使用说明见 [榜单与封面](docs/DISCOVERY_ARTWORK.md)、[完整云同步](docs/CLOUD_SYNC.md)。
 
 <br />
 
@@ -111,59 +108,24 @@
 
 ---
 
-## 📸 功能全景与界面展示
+## 📸 当前客户端界面
 
-### 1. 沉浸式音乐主界面与氛围光
-*展示包含侧边栏导航、推荐歌曲流，以及正在播放时的封面主色自适应氛围底栏。*
+以下截图来自当前运行的 BiliMusic 客户端；账号区域已遮盖。
 
-<div align="center">
-  <img src="./docs/screenshots/01-home-recommend.png" alt="沉浸式主界面与底栏氛围光" width="85%" />
-</div>
+<p align="center"><img src="./docs/screenshots/01-discovery.png" alt="发现页：公开榜单匹配结果与歌曲封面" width="95%" /></p>
+<p align="center"><img src="./docs/screenshots/02-recommendations.png" alt="推荐页：为你精选与猜你喜欢歌曲卡片" width="95%" /></p>
+<p align="center"><img src="./docs/screenshots/03-local-music.png" alt="本地音乐库：搜索、格式筛选、时长和封面" width="95%" /></p>
 
-<br />
-
-### 2. 沉浸式播放器与歌词面板
-*展示大封面背景虚化弥散、唱片动效与右侧高精细度歌词滚动联动界面。*
-
-<div align="center">
-  <img src="./docs/screenshots/02-immersive-player.png" alt="沉浸式播放器与同步歌词" width="85%" />
-</div>
-
-<br />
-
-### 3. 歌单多选与批量离线下载
-*支持在“我喜欢”等歌单中一键开启多选模式，批量勾选歌曲进行温和队列下载。*
-
-<div align="center">
-  <img src="./docs/screenshots/03-batch-download.png" alt="歌单多选与下载队列调度" width="85%" />
-</div>
-
-<br />
-
-### 4. 独立悬浮桌面歌词
-*桌面歌词设置与悬浮预览效果，支持半透明无感穿透、字号与颜色自定义。*
-
-<div align="center">
-  <img src="./docs/screenshots/04-desktop-lyrics.png" alt="悬浮桌面歌词微件" width="85%" />
-</div>
-
-<br />
-
-### 5. 跨平台歌单智能匹配导入
-*支持粘贴网易云/QQ音乐外部歌单链接，后台自动解析并在 B 站进行多维置信度匹配与导入。*
-
-<div align="center">
-  <img src="./docs/screenshots/05-playlist-import.png" alt="歌单迁移与智能打分匹配" width="85%" />
-</div>
+当前版本面向 Windows、macOS 和 Linux 桌面端。后续移动端规划面向 Android 与 iOS；本仓库目前不包含移动端客户端。
 
 ---
 
 ## 🚀 快速开始
 
 ### 运行环境要求
-- **Node.js**: >= 18.0.0
+- **Node.js**: 20
 - **npm** 或 **pnpm**
-- **操作系统**: Windows 10/11 x64 (macOS / Linux 亦支持前端开发)
+- **操作系统**: Windows、macOS 或 Linux 桌面端
 
 ### 本地启动与调试
 

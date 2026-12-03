@@ -19,15 +19,13 @@ export { getActiveRendererRoot }
 let busy = false
 let manualRequested = false
 
-// 整包自动更新依赖系统级安装器与签名：mac 未签名不可用，鸿蒙非 Electron 安装器。
+// 整包自动更新依赖系统级安装器与签名：当前未签名的 macOS 构建不启用自动安装。
 function canAutoUpdateShell(): boolean {
   if (process.platform === 'darwin') return false
-  if ((process.platform as string) === 'openharmony') return false
   return true
 }
 
-// electron-updater 仅 Win/Linux 用，且为外部依赖（鸿蒙 resfile 无 node_modules）。
-// 动态 import 延迟加载：鸿蒙/mac 永不触发解析，避免 main.js 在鸿蒙上加载失败。
+// 动态导入，仅在支持自动安装更新的平台加载 electron-updater。
 type AutoUpdater = (typeof import('electron-updater'))['autoUpdater']
 let autoUpdaterPromise: Promise<AutoUpdater> | null = null
 
@@ -91,7 +89,7 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
   if (busy) return
   busy = true
   try {
-    // 开发态判据用 dev server 是否存在（比 app.isPackaged 可靠：鸿蒙 .hap 上 isPackaged 可能为 false）
+    // 开发态以 dev server 是否存在为准，比 app.isPackaged 更可靠。
     if (process.env.VITE_DEV_SERVER_URL) {
       if (manualRequested) emitUpdater({ type: 'unavailable', message: '开发模式不检查更新，请使用打包后的客户端或查看版本发布页。' })
       return
@@ -114,13 +112,13 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
         const updater = await loadAutoUpdater() // 仅 Win/Linux 才动态加载 electron-updater
         await updater.checkForUpdates()
       } else if (manualRequested) {
-        await shell.openExternal(RELEASES_URL) // mac 未签名 / 鸿蒙：引导手动下载
+        await shell.openExternal(RELEASES_URL) // 未签名 macOS 构建引导手动下载
         emitUpdater({ type: 'manual', url: RELEASES_URL })
       }
       return
     }
 
-    // 外壳已满足时再检查渲染补丁（全平台，含 mac/鸿蒙）：环境支持 OTA + 版本更新 + 满足 minShell + 非黑名单
+    // 外壳满足最低版本且环境支持时，再检查 renderer OTA。
     if (rendererUpdateAvailable(manifest, appV)) {
       ulog('check: -> renderer patch', manifest.rendererVersion)
       await stageRendererUpdate(manifest)
@@ -153,7 +151,7 @@ export function initUpdates(opts: {
   })
   ipcMain.handle('app:get-version', () => app.getVersion())
 
-  // 非开发态：启动后延迟首检 + 周期检查（含鸿蒙 .hap；dev server 运行时跳过）
+  // 非开发态：启动后延迟首检并定期检查。
   if (!process.env.VITE_DEV_SERVER_URL) {
     setTimeout(() => {
       void checkForUpdates(false)

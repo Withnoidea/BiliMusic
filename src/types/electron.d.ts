@@ -87,12 +87,6 @@ interface PlaylistApi {
   qq: (id: string) => Promise<any>
 }
 
-interface PersistentStorageApi {
-  getItem: (key: string) => string | null
-  setItem: (key: string, value: string) => void
-  removeItem: (key: string) => void
-}
-
 export interface DesktopLyricsStyle {
   fontSize: number
   bold: boolean
@@ -177,7 +171,6 @@ declare global {
       isMaximized?: () => Promise<boolean>
       toggleFullscreen?: () => void
       isFullscreen?: () => Promise<boolean>
-      setWindowButtonVisibility?: (visible: boolean) => void
       onMaximizedChange?: (callback: (isMaximized: boolean) => void) => () => void
       onFullscreenChange?: (callback: (isFullscreen: boolean) => void) => () => void
       updateTrayPlayerState?: (state: TrayPlayerState) => void
@@ -210,8 +203,6 @@ declare global {
       webdavGet?: (relPath: string) => Promise<WebdavResult>
       webdavPut?: (relPath: string, content: string, etag?: string) => Promise<WebdavResult>
       clearWebdav?: () => Promise<{ ok: boolean }>
-      platform: string
-      persistentStorage?: PersistentStorageApi
       desktopLyrics?: DesktopLyricsApi
       biliApi: BiliApi
       lyricsApi: LyricsApi
