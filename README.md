@@ -110,11 +110,49 @@ v1.4.0 引入的榜单发现、本地专辑封面补全与完整云听歌能力�
 
 ## 📸 当前客户端界面
 
-以下截图来自当前运行的 BiliMusic 客户端；账号区域已遮盖。
+以下截图来自当前运行的 BiliMusic 客户端；账号区域与本地路径已作遮盖处理。
 
 <p align="center"><img src="./docs/screenshots/01-discovery.png" alt="发现页：公开榜单匹配结果与歌曲封面" width="95%" /></p>
 <p align="center"><img src="./docs/screenshots/02-recommendations.png" alt="推荐页：为你精选与猜你喜欢歌曲卡片" width="95%" /></p>
 <p align="center"><img src="./docs/screenshots/03-local-music.png" alt="本地音乐库：搜索、格式筛选、时长和封面" width="95%" /></p>
+<p align="center"><img src="./docs/screenshots/04-favorites.png" alt="我喜欢页：悬停歌曲显示下载、加入歌单与在原视频中查看" width="95%" /></p>
+
+### 搜索与资料库
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/05-search.png" alt="搜索页：按歌曲、视频或 UP 主搜索 B 站内容" width="100%" /><br /><sub>搜索：歌曲、视频与 UP 主</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/06-recent.png" alt="最近播放：自动记录播放历史" width="100%" /><br /><sub>最近播放：自动记录播放历史</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/07-playlist-detail.png" alt="歌单详情：播放全部、下载全部与批量操作" width="100%" /><br /><sub>歌单详情：批量播放、下载与多选管理</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/08-import.png" alt="外部歌单导入：粘贴网易云或 QQ 音乐歌单链接自动匹配" width="100%" /><br /><sub>歌单导入：网易云 / QQ 音乐链接智能匹配</sub></td>
+  </tr>
+</table>
+
+### 设置、歌词与云同步
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/09-settings.png" alt="设置：外观与播放偏好" width="100%" /><br /><sub>设置：主题、音质与播放偏好</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/10-settings-dropdown.png" alt="设置：软风格自定义下拉菜单" width="100%" /><br /><sub>统一样式的自定义下拉菜单</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/11-settings-lyrics.png" alt="歌词设置：桌面歌词样式、字号与校准预览" width="100%" /><br /><sub>歌词设置：桌面歌词与校准预览</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/12-settings-cloud.png" alt="云同步设置：WebDAV、S3 兼容存储与网盘同步文件夹" width="100%" /><br /><sub>云同步：WebDAV / S3 / 网盘同步文件夹</sub></td>
+  </tr>
+</table>
+
+### 交互细节与主题
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="./docs/screenshots/13-sidebar-collapsed.png" alt="折叠侧边栏：悬停图标显示中文名称提示" width="100%" /><br /><sub>折叠侧边栏：悬停图标显示名称提示</sub></td>
+    <td width="50%" align="center"><img src="./docs/screenshots/14-dark-favorites.png" alt="深色主题：我喜欢页悬停操作与在原视频中查看" width="100%" /><br /><sub>深色主题与悬停操作图标</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="./docs/screenshots/15-now-playing.png" alt="展开播放器：沉浸歌词、校准与逐行同步" width="95%" /></p>
 
 当前版本面向 Windows、macOS 和 Linux 桌面端。后续移动端规划面向 Android 与 iOS；本仓库目前不包含移动端客户端。
 
