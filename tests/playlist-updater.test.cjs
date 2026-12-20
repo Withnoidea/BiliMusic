@@ -61,7 +61,7 @@ function detailHarness(initial) {
     '@/contexts/ImportContext': { useImport: () => ({ records: {} }) },
     '@/services/downloadManager': { isTrackDownloaded: () => false },
     '@/components/layout/Sidebar': { CreatePlaylistDialog() {} },
-    '@/components/AddToPlaylistButton': {}, '@/components/AppleMusicPage': {}, '@/utils/storage': storage,
+    '@/components/AddToPlaylistButton': {}, '@/components/AppleMusicPage': {}, '@/components/Tooltip': { default: () => null }, '@/utils/storage': storage,
   }, '\nexport { PlaylistDetail }', { window })
   function settle() {
     do {

@@ -12,7 +12,7 @@ import { usePlayer } from '@/contexts/PlayerContext'
 import { openDownloadsFolder, getDownloadsFolderPath, friendlyDownloadError } from '@/services/downloadManager'
 import { createPlaylistsExport, importPlaylistsFromText } from '@/utils/storage'
 import { PROJECT_REPOSITORY, PROJECT_URL, RELEASES_URL } from '@/config/project'
-import type { AppSettings, SidebarState, ThemeMode } from '@/types'
+import type { AppSettings, ThemeMode } from '@/types'
 
 const sections = [
   { id: 'appearance', label: '外观与播放', icon: Palette },
@@ -123,7 +123,6 @@ export default function Settings() {
         <p className='settings-no-matches' role='status'>没有找到相关设置，试试其他关键词。</p>
         <SettingsGroup id='appearance' title='外观与播放' description='熟悉的界面，舒服的聆听习惯。' icon={<Palette size={19} />}>
           <SettingsRow label='主题模式'><SegmentedControl options={[{ value: 'light' as ThemeMode, label: '浅色', icon: <Sun size={14} /> }, { value: 'dark' as ThemeMode, label: '深色', icon: <Moon size={14} /> }, { value: 'system' as ThemeMode, label: '系统', icon: <Monitor size={14} /> }]} value={mode} onChange={setMode} /></SettingsRow>
-          <SettingsRow label='侧边栏'><SegmentedControl options={[{ value: 'expanded' as SidebarState, label: '展开' }, { value: 'collapsed' as SidebarState, label: '折叠' }, { value: 'auto' as SidebarState, label: '自动' }]} value={settings.sidebarState} onChange={sidebarState => setAppSettings({ sidebarState })} /></SettingsRow>
           <SettingsRow label='播放音质' description='下次加载音源时生效；实际编码和码率显示在播放器，音源不提供无损时会说明。'><StyledSelect value={settings.playQuality} onChange={playQuality => setAppSettings({ playQuality: playQuality as AppSettings['playQuality'] })} options={['标准', '高品质', '无损']} /></SettingsRow>
           <SettingsRow label='自动下一首' description='当前歌曲结束后继续播放队列；关闭后播完当前歌曲停止。单曲循环单独生效。'><ToggleSwitch checked={settings.autoPlay} onChange={() => setAppSettings({ autoPlay: !settings.autoPlay })} /></SettingsRow>
           <SettingsRow label='队列结束后推荐续播' description='顺序播放到队尾时获取新的推荐歌曲，需要开启“自动下一首”。'><ToggleSwitch checked={settings.recommendAfterQueue} disabled={!settings.autoPlay} onChange={() => setAppSettings({ recommendAfterQueue: !settings.recommendAfterQueue })} /></SettingsRow>

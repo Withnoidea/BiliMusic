@@ -70,8 +70,7 @@ section.local-library .local-library__columns { grid-template-columns: minmax(0,
 .am-hero--compact .am-action--danger { background: var(--color-card); border-color: #c83955; color: #b52e47; box-shadow: none; }
 .am-hero--compact .am-action:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 .am-chart-source { display: block; margin-top: 5px; color: var(--color-primary-hover); font-size: 11px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chart-selector { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: var(--color-muted-foreground); }
-.chart-selector select { max-width: 190px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; color: var(--color-foreground); background: var(--color-card); font: inherit; }
+.chart-selector { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--color-muted-foreground); }
 .am-page .am-action--subtle { background: var(--color-card); border-color: var(--color-border); color: var(--color-foreground); box-shadow: none; backdrop-filter: none; }
 .am-page .am-action--subtle:hover { background: var(--color-background); }
 .track-artwork { display: block; position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }

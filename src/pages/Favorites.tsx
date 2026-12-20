@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect } from 'react'
-import { Check, CheckSquare, Download, Heart, Loader2, Play, Square, X } from 'lucide-react'
+import { Check, CheckSquare, Download, ExternalLink, Heart, Loader2, Play, Square, X } from 'lucide-react'
 import { usePlayer } from '@/contexts/PlayerContext'
 import AddToPlaylistButton from '@/components/AddToPlaylistButton'
+import Tooltip from '@/components/Tooltip'
 import { loadFavoriteTracks, removeFavoriteTrack, removeMultipleFavoriteTracks, FAVORITES_CHANGED_EVENT } from '@/utils/storage'
 import {
   downloadTracks, downloadSingleTrack,
@@ -216,6 +217,7 @@ export default function Favorites() {
               const isDownloaded = downloadedIds.has(track.id)
               const isDownloading = downloadingId === track.id
               const isSelected = selectedIds.has(track.id)
+              const videoUrl = track.videoUrl || (track.bvid ? `https://www.bilibili.com/video/${track.bvid}` : '')
 
               return (
                 <TrackListRow
@@ -237,30 +239,50 @@ export default function Favorites() {
                   }
                   extra={(
                     <div className="am-extra-actions">
-                      <button
-                        type="button"
-                        className={`am-icon-btn ${isDownloaded ? 'text-green-400' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (!isDownloaded) {
-                            handleDownloadTrack(track)
-                          }
-                        }}
-                        disabled={isDownloading || isDownloaded}
-                        title={isDownloaded ? '已下载到本地' : '下载到本地'}
-                      >
-                        {isDownloading ? (
-                          <Loader2 size={15} className="animate-spin text-accent" />
-                        ) : isDownloaded ? (
-                          <Check size={15} />
-                        ) : (
-                          <Download size={15} />
-                        )}
-                      </button>
+                      <Tooltip label={isDownloaded ? '已下载到本地' : '下载到本地'}>
+                        <button
+                          type="button"
+                          className={`am-icon-btn ${isDownloaded ? 'text-green-400' : ''}`}
+                          aria-label={isDownloaded ? '已下载到本地' : '下载到本地'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (!isDownloaded) {
+                              handleDownloadTrack(track)
+                            }
+                          }}
+                          disabled={isDownloading || isDownloaded}
+                        >
+                          {isDownloading ? (
+                            <Loader2 size={15} className="animate-spin text-accent" />
+                          ) : isDownloaded ? (
+                            <Check size={15} />
+                          ) : (
+                            <Download size={15} />
+                          )}
+                        </button>
+                      </Tooltip>
                       <AddToPlaylistButton track={track} size={15} />
-                      <button className="am-icon-danger" onClick={(e) => { e.stopPropagation(); handleRemove(track.id) }} title="取消收藏">
-                        <X size={16} />
-                      </button>
+                      {videoUrl && (
+                        <Tooltip label="在原视频中查看">
+                          <button
+                            type="button"
+                            className="am-icon-btn"
+                            aria-label="在原视频中查看"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              if (window.electronAPI?.openExternal) void window.electronAPI.openExternal(videoUrl)
+                              else window.open(videoUrl, '_blank', 'noopener,noreferrer')
+                            }}
+                          >
+                            <ExternalLink size={15} />
+                          </button>
+                        </Tooltip>
+                      )}
+                      <Tooltip label="取消收藏">
+                        <button className="am-icon-danger" aria-label="取消收藏" onClick={(e) => { e.stopPropagation(); handleRemove(track.id) }}>
+                          <X size={16} />
+                        </button>
+                      </Tooltip>
                     </div>
                   )}
                 />

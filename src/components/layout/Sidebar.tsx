@@ -17,10 +17,11 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
-import { useAppSettings } from '@/hooks/useAppSettings'
+import { useSidebarCollapsed } from '@/hooks/useSidebarCollapsed'
 import { createPlaylist, loadPlaylists, PLAYLISTS_CHANGED_EVENT } from '@/utils/storage'
 import type { Playlist } from '@/types'
 import AppDialog from '@/components/AppDialog'
+import { TooltipBubble, useTooltip } from '@/components/Tooltip'
 
 interface NavItem {
   icon: LucideIcon
@@ -67,12 +68,24 @@ const spring = {
 
 export default function Sidebar() {
   const { isLoggedIn, username, avatar, setShowLogin } = useAuth()
-  const { settings } = useAppSettings()
+  const { collapsed } = useSidebarCollapsed()
   const navigate = useNavigate()
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists())
   const [creating, setCreating] = useState(false)
-  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 1100)
-  const collapsed = settings.sidebarState === 'collapsed' || (settings.sidebarState === 'auto' && isNarrow) || window.innerWidth < 900
+  const searchTip = useTooltip('right')
+  const createTip = useTooltip('right')
+  const userTip = useTooltip('right')
+  const hideSearchTip = searchTip.hide
+  const hideCreateTip = createTip.hide
+  const hideUserTip = userTip.hide
+
+  useEffect(() => {
+    if (!collapsed) {
+      hideSearchTip()
+      hideCreateTip()
+      hideUserTip()
+    }
+  }, [collapsed, hideSearchTip, hideCreateTip, hideUserTip])
 
   useEffect(() => {
     const sync = () => setPlaylists(loadPlaylists())
@@ -82,12 +95,6 @@ export default function Sidebar() {
       window.removeEventListener(PLAYLISTS_CHANGED_EVENT, sync)
       window.removeEventListener('storage', sync)
     }
-  }, [])
-
-  useEffect(() => {
-    const syncWidth = () => setIsNarrow(window.innerWidth < 1100)
-    window.addEventListener('resize', syncWidth)
-    return () => window.removeEventListener('resize', syncWidth)
   }, [])
 
   const handleCreatePlaylist = (input: { name: string; description?: string }) => {
@@ -134,6 +141,10 @@ export default function Sidebar() {
               whileHover={{ backgroundColor: 'var(--sidebar-hover)' }}
               whileTap={{ scale: 0.985 }}
               transition={{ duration: 0.18 }}
+              onMouseEnter={event => { if (collapsed) searchTip.show(event.currentTarget) }}
+              onMouseLeave={searchTip.hide}
+              onFocus={event => { if (collapsed) searchTip.show(event.currentTarget) }}
+              onBlur={searchTip.hide}
               style={{
                 height: 32,
                 borderRadius: 7,
@@ -185,6 +196,10 @@ export default function Sidebar() {
                   onClick={() => setCreating(true)}
                   whileHover={{ scale: 1.08, backgroundColor: 'var(--sidebar-hover)' }}
                   whileTap={{ scale: 0.92 }}
+                  onMouseEnter={event => { if (collapsed) createTip.show(event.currentTarget) }}
+                  onMouseLeave={createTip.hide}
+                  onFocus={event => { if (collapsed) createTip.show(event.currentTarget) }}
+                  onBlur={createTip.hide}
                 >
                   <Plus size={14} />
                 </motion.button>
@@ -223,6 +238,10 @@ export default function Sidebar() {
           whileHover={{ backgroundColor: 'var(--sidebar-hover)' }}
           whileTap={{ scale: isLoggedIn ? 1 : 0.985 }}
           transition={{ duration: 0.18 }}
+          onMouseEnter={event => { if (collapsed) userTip.show(event.currentTarget) }}
+          onMouseLeave={userTip.hide}
+          onFocus={event => { if (collapsed) userTip.show(event.currentTarget) }}
+          onBlur={userTip.hide}
           style={{
             width: '100%',
             marginTop: 6,
@@ -322,6 +341,10 @@ export default function Sidebar() {
       </div>
       </motion.nav>
 
+      <TooltipBubble label="搜索" position={searchTip.position} side="right" />
+      <TooltipBubble label="新建歌单" position={createTip.position} side="right" />
+      <TooltipBubble label={isLoggedIn ? username : '未登录'} position={userTip.position} side="right" />
+
       <AnimatePresence>
         {creating && (
           <CreatePlaylistDialog
@@ -381,9 +404,11 @@ export function CreatePlaylistDialog({
 function SidebarLink({ item, compact = false, collapsed = false }: { item: NavItem; compact?: boolean; collapsed?: boolean }) {
   const Icon = item.icon
   const { pathname } = useLocation()
+  const tip = useTooltip('right')
 
   return (
-    <NavLink to={item.path} style={{ textDecoration: 'none' }}>
+    <>
+      <NavLink to={item.path} style={{ textDecoration: 'none' }}>
       {() => {
         const selected = item.path === '/discover'
           ? pathname === '/' || pathname === '/discover'
@@ -391,6 +416,10 @@ function SidebarLink({ item, compact = false, collapsed = false }: { item: NavIt
 
         return (
           <motion.div
+            onMouseEnter={event => { if (collapsed) tip.show(event.currentTarget) }}
+            onMouseLeave={tip.hide}
+            onFocus={event => { if (collapsed) tip.show(event.currentTarget) }}
+            onBlur={tip.hide}
             whileHover={{
               backgroundColor: selected ? 'var(--sidebar-active-bg)' : 'var(--sidebar-hover)',
               x: selected ? 0 : 2,
@@ -479,6 +508,8 @@ function SidebarLink({ item, compact = false, collapsed = false }: { item: NavIt
           </motion.div>
         )
       }}
-    </NavLink>
+      </NavLink>
+      <TooltipBubble label={item.label} position={tip.position} side="right" />
+    </>
   )
 }

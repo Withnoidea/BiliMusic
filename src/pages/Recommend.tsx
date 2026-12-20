@@ -1,4 +1,3 @@
-import TrackSkeleton from '@/components/TrackSkeleton'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Flame, Play, RefreshCw, Sparkles } from 'lucide-react'
 import { usePlayer } from '@/contexts/PlayerContext'
@@ -6,6 +5,7 @@ import { getMusicFeed, type VideoInfo } from '@/services/api'
 import { markMusicFeedSeen, nextFeedSeed, seenTrackIds } from '@/services/recommendationSession'
 import { loadRecentTracks } from '@/utils/storage'
 import type { Track } from '@/types'
+import SearchingTracks from '@/components/SearchingTracks'
 import {
   ActionButton,
   EmptyLibrary,
@@ -40,6 +40,7 @@ export default function Recommend() {
   const [recommendedSongs, setRecommendedSongs] = useState<VideoInfo[]>([])
   const [featuredSongs, setFeaturedSongs] = useState<VideoInfo[]>([])
   const [loading, setLoading] = useState(true)
+  const [matched, setMatched] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const player = usePlayer()
 
@@ -49,8 +50,12 @@ export default function Recommend() {
     const request = ++requestId.current
     const controller = new AbortController()
     setLoading(true)
+    setMatched(0)
     setError(null)
-    void getMusicFeed({ mode: 'recommend', signal: controller.signal, seed: nextFeedSeed(), seenTrackIds, recentTracks: loadRecentTracks(), limit: 18 })
+    void getMusicFeed({
+      mode: 'recommend', signal: controller.signal, seed: nextFeedSeed(), seenTrackIds, recentTracks: loadRecentTracks(), limit: 18,
+      onProgress: count => { if (request === requestId.current) setMatched(count) },
+    })
       .then(data => {
         if (request !== requestId.current) return
         // Only the committed, visible batch counts as seen (not stale requests).
@@ -83,7 +88,7 @@ export default function Recommend() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <span className="text-caption">榜单选曲 · 优先你最近听过的歌手</span>
         <ActionButton tone="subtle" disabled={loading} onClick={() => setBatch(value => value + 1)}>
-          <RefreshCw size={16} /> {loading ? '加载中' : '换一换 / 刷新'}
+          <RefreshCw size={16} className={loading ? 'spin' : ''} /> {loading ? '搜索中' : '换一换 / 刷新'}
         </ActionButton>
       </div>
       <MusicHero
@@ -102,7 +107,7 @@ export default function Recommend() {
       />
 
       {loading ? (
-        <TrackSkeleton />
+        <SearchingTracks found={matched} />
       ) : error ? (
         <EmptyLibrary icon={<RefreshCw size={38} />} title="加载失败" subtitle={error} />
       ) : (

@@ -1,4 +1,5 @@
 import CloudTransferPanel from '@/components/CloudTransferPanel'
+import SelectMenu from '@/components/SelectMenu'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Cloud, CloudDownload, CloudUpload, FolderOpen, HardDrive, RefreshCw, Server, Square, X } from 'lucide-react'
@@ -128,7 +129,7 @@ export default function CloudSyncSettings() {
     <details className='cloud-advanced-transfer'><summary>手动选择上传与高级管理</summary>
 
     <div className='cloud-subsection'><div className='cloud-subsection__heading'><CloudUpload size={17} /><div><h3>音乐文件</h3><p>原格式上传，按音频内容去重，不删除本地或云端歌曲。</p></div></div>
-      <div className='cloud-source'><label htmlFor='cloud-source'>上传来源</label><select id='cloud-source' value={source} disabled={blocked} onChange={event => { const value = event.target.value as typeof source; setSource(value); void act(() => loadSources(value)) }}><option value='download'>已下载音频</option><option value='library'>音乐文件夹</option><option value='all'>全部本地音乐</option></select><button type='button' disabled={blocked} onClick={() => void act(() => loadSources())}><RefreshCw size={14} />读取列表</button></div>
+      <div className='cloud-source'><label htmlFor='cloud-source'>上传来源</label><SelectMenu id='cloud-source' value={source} disabled={blocked} onChange={value => { const next = value as typeof source; setSource(next); void act(() => loadSources(next)) }} options={[{ value: 'download', label: '已下载音频' }, { value: 'library', label: '音乐文件夹' }, { value: 'all', label: '全部本地音乐' }]} /><button type='button' disabled={blocked} onClick={() => void act(() => loadSources())}><RefreshCw size={14} />读取列表</button></div>
       {items.length > 0 ? <div className='cloud-selection'>
         <div className='cloud-selection__head'><label><input type='checkbox' checked={selected.size === items.length} disabled={blocked} onChange={event => setSelected(event.target.checked ? new Set(items.map(itemKey)) : new Set())} />全选 · 已选 {selected.size} / {items.length} 首</label><small>仅上传你选择的文件</small></div>
         <div className='cloud-selection__list'>{items.slice(0, limit).map(item => <label key={itemKey(item)}><input type='checkbox' checked={selected.has(itemKey(item))} disabled={blocked} onChange={event => setSelected(current => { const next = new Set(current); if (event.target.checked) next.add(itemKey(item)); else next.delete(itemKey(item)); return next })} /><span><strong>{item.title}</strong><small>{item.artist || '未知艺术家'}</small></span><small>{item.source === 'library' ? '音乐文件夹' : '已下载音频'}</small></label>)}</div>

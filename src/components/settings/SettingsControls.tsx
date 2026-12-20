@@ -1,4 +1,5 @@
 import { createContext, useContext, useId, type ReactNode } from 'react'
+import SelectMenu from '@/components/SelectMenu'
 
 const LabelContext = createContext('')
 
@@ -26,9 +27,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange }:
 
 export function StyledSelect({ value, onChange, options }: { value: string; onChange: (value: string) => void; options: (string | { value: string; label: string })[] }) {
   const label = useContext(LabelContext)
-  return <select className='settings-select' aria-labelledby={label || undefined} value={value} onChange={event => onChange(event.target.value)}>
-    {options.map(option => typeof option === 'string' ? <option key={option}>{option}</option> : <option key={option.value} value={option.value}>{option.label}</option>)}
-  </select>
+  return <SelectMenu className='settings-select' ariaLabelledBy={label || undefined} align='end' value={value} onChange={onChange} options={options} />
 }
 
 export function ToggleSwitch({ checked, onChange, disabled = false }: { checked: boolean; onChange: () => void; disabled?: boolean }) {

@@ -1,9 +1,11 @@
-import { Maximize2, Minimize2, Minus, X } from 'lucide-react'
+import { Maximize2, Minimize2, Minus, PanelLeft, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import appIcon from '@/assets/icon.png'
+import { useSidebarCollapsed } from '@/hooks/useSidebarCollapsed'
 
 export default function TitleBar() {
   const [maximized, setMaximized] = useState(false)
+  const { collapsed, toggleSidebar } = useSidebarCollapsed()
 
   useEffect(() => {
     const api = window.electronAPI
@@ -15,6 +17,16 @@ export default function TitleBar() {
 
   return (
     <div className="app-titlebar">
+      <button
+        type="button"
+        className="app-titlebar__toggle"
+        aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+        title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+        onClick={toggleSidebar}
+      >
+        <PanelLeft size={17} strokeWidth={2} />
+      </button>
+
       <div className="app-titlebar__brand">
         <img src={appIcon} alt="" className="app-titlebar__logo" draggable={false} />
         BiliMusic

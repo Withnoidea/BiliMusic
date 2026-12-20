@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FolderOpen, ListMusic, Music2 } from 'lucide-react'
 import AppDialog from './AppDialog'
+import SelectMenu from './SelectMenu'
 import { loadPlaylists, savePlaylists } from '@/utils/storage'
 import type { Track } from '@/types'
 
@@ -24,5 +25,5 @@ export function BatchPlaylistDialog({ tracks, onClose }: { tracks: Track[]; onCl
   const [playlists] = useState(loadPlaylists)
   const [id, setId] = useState(playlists[0]?.id || '')
   const save = () => { savePlaylists(loadPlaylists().map(playlist => playlist.id === id ? { ...playlist, tracks: [...new Map([...playlist.tracks, ...tracks].map(track => [track.id, track])).values()], updatedAt: new Date().toISOString() } : playlist)); onClose() }
-  return <AppDialog title='批量加入歌单' description={`将所选 ${tracks.length} 首音乐加入歌单，相同曲目会自动去重。`} icon={<ListMusic size={21} />} onClose={onClose} footer={<><button onClick={onClose}>取消</button><button className='is-primary' disabled={!id} onClick={save}>加入歌单</button></>}><label className='playlist-field'><span>目标歌单</span><select data-autofocus value={id} onChange={event => setId(event.target.value)} aria-label='目标歌单'>{playlists.map(playlist => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}</select></label>{!playlists.length && <p>请先在“所有歌单”中新建一个歌单。</p>}</AppDialog>
+  return <AppDialog title='批量加入歌单' description={`将所选 ${tracks.length} 首音乐加入歌单，相同曲目会自动去重。`} icon={<ListMusic size={21} />} onClose={onClose} footer={<><button onClick={onClose}>取消</button><button className='is-primary' disabled={!id} onClick={save}>加入歌单</button></>}><label className='playlist-field'><span>目标歌单</span><SelectMenu ariaLabel='目标歌单' autoFocus value={id} onChange={setId} options={playlists.map(playlist => ({ value: playlist.id, label: playlist.name }))} /></label>{!playlists.length && <p>请先在“所有歌单”中新建一个歌单。</p>}</AppDialog>
 }

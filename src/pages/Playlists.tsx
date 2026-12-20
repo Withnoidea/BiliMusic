@@ -5,6 +5,7 @@ import { usePlayer } from '@/contexts/PlayerContext'
 import { downloadTracks, downloadSingleTrack, isTrackDownloaded } from '@/services/downloadManager'
 import { useImport } from '@/contexts/ImportContext'
 import AddToPlaylistButton from '@/components/AddToPlaylistButton'
+import Tooltip from '@/components/Tooltip'
 import { CreatePlaylistDialog } from '@/components/layout/Sidebar'
 import {
   EmptyLibrary,
@@ -332,30 +333,34 @@ function PlaylistDetail({ playlistId }: { playlistId: string }) {
                 ) : undefined}
                 extra={(
                   <div className="am-extra-actions">
-                    <button
-                      className="am-icon-button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        if (!downloadedIds.has(track.id)) {
-                          handleDownloadTrack(track)
-                        }
-                      }}
-                      disabled={downloadingId === track.id || downloadedIds.has(track.id)}
-                      title={downloadedIds.has(track.id) ? '已下载到本地' : '下载到本地'}
-                    >
-                      {downloadingId === track.id ? (
-                        <Loader2 size={15} className="animate-spin text-accent" />
-                      ) : downloadedIds.has(track.id) ? (
-                        <Check size={15} />
-                      ) : (
-                        <Download size={15} />
-                      )}
-                    </button>
+                    <Tooltip label={downloadedIds.has(track.id) ? '已下载到本地' : '下载到本地'}>
+                      <button
+                        className="am-icon-button"
+                        aria-label={downloadedIds.has(track.id) ? '已下载到本地' : '下载到本地'}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (!downloadedIds.has(track.id)) {
+                            handleDownloadTrack(track)
+                          }
+                        }}
+                        disabled={downloadingId === track.id || downloadedIds.has(track.id)}
+                      >
+                        {downloadingId === track.id ? (
+                          <Loader2 size={15} className="animate-spin text-accent" />
+                        ) : downloadedIds.has(track.id) ? (
+                          <Check size={15} />
+                        ) : (
+                          <Download size={15} />
+                        )}
+                      </button>
+                    </Tooltip>
                     <AddToPlaylistButton track={track} size={15} />
                     {!editing && (
-                      <button className="am-icon-danger" onClick={(e) => { e.stopPropagation(); removeOne(track.id) }} title="移出歌单">
-                        <X size={16} />
-                      </button>
+                      <Tooltip label="移出歌单">
+                        <button className="am-icon-danger" aria-label="移出歌单" onClick={(e) => { e.stopPropagation(); removeOne(track.id) }}>
+                          <X size={16} />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 )}

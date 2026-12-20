@@ -493,6 +493,7 @@ export interface MusicFeedOptions {
   limit?: number
   chartId?: string
   signal?: AbortSignal
+  onProgress?: (matched: number, target: number) => void
 }
 
 /** Interleave ranked sources so a large search pool cannot bury personalization. */

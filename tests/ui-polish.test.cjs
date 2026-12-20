@@ -21,6 +21,15 @@ test('repeated bottom-section navigation clamps to the same content scroll posit
   assert.equal(new Set(positions).size, 1)
 })
 
+test('sidebar collapse rule respects explicit state and narrow widths', () => {
+  const { isSidebarCollapsed } = load('src/utils/sidebar.ts')
+  assert.equal(isSidebarCollapsed('expanded', 1400), false)
+  assert.equal(isSidebarCollapsed('collapsed', 1400), true)
+  assert.equal(isSidebarCollapsed('auto', 1200), false)
+  assert.equal(isSidebarCollapsed('auto', 1000), true)
+  assert.equal(isSidebarCollapsed('expanded', 800), true)
+})
+
 test('section navigation handles top sections, content padding and a viewport taller than its contents', () => {
   const { scrollSectionWithin } = load('src/utils/sectionScroll.ts')
   let result

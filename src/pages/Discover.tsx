@@ -1,10 +1,11 @@
-import TrackSkeleton from '@/components/TrackSkeleton'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Disc3, Play, RefreshCw, TrendingUp } from 'lucide-react'
 import { usePlayer } from '@/contexts/PlayerContext'
 import { getMusicFeed, type VideoInfo } from '@/services/api'
 import { markMusicFeedSeen, nextFeedSeed, seenTrackIds } from '@/services/recommendationSession'
 import type { Track } from '@/types'
+import SelectMenu from '@/components/SelectMenu'
+import SearchingTracks from '@/components/SearchingTracks'
 import {
   ActionButton,
   EmptyLibrary,
@@ -42,6 +43,7 @@ export default function Discover() {
   const player = usePlayer()
   const [batch, setBatch] = useState(0)
   const [chartId, setChartId] = useState('')
+  const [matched, setMatched] = useState(0)
   const requestId = useRef(0)
   const controller = useRef<AbortController | null>(null)
   const sourceLabel = '公开音乐榜单'
@@ -56,9 +58,13 @@ export default function Discover() {
     controller.current?.abort()
     controller.current = new AbortController()
     setLoading(true)
+    setMatched(0)
     setError(null)
     try {
-      const data = await getMusicFeed({ mode: 'discover', chartId, signal: controller.current.signal, seed: nextFeedSeed(), seenTrackIds, limit: 18 })
+      const data = await getMusicFeed({
+        mode: 'discover', chartId, signal: controller.current.signal, seed: nextFeedSeed(), seenTrackIds, limit: 18,
+        onProgress: count => { if (request === requestId.current) setMatched(count) },
+      })
       if (request === requestId.current) { markMusicFeedSeen(data); setTracks(data) }
     } catch (e: unknown) {
       if (request === requestId.current) setError(e instanceof Error ? e.message : '加载失败')
@@ -83,9 +89,22 @@ export default function Discover() {
   return (
     <MusicPageShell>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-        <label className='chart-selector'>榜单<select aria-label='发现榜单' value={chartId} onChange={event => setChartId(event.target.value)}><option value=''>全部榜单</option><option value='netease-hot'>网易云热歌榜</option><option value='netease-new'>网易云新歌榜</option><option value='qq-hot'>QQ音乐热歌榜</option></select></label>
+        <div className='chart-selector'>
+          <span>榜单</span>
+          <SelectMenu
+            ariaLabel='发现榜单'
+            value={chartId}
+            onChange={setChartId}
+            options={[
+              { value: '', label: '全部榜单' },
+              { value: 'netease-hot', label: '网易云热歌榜' },
+              { value: 'netease-new', label: '网易云新歌榜' },
+              { value: 'qq-hot', label: 'QQ音乐热歌榜' },
+            ]}
+          />
+        </div>
         <ActionButton tone="subtle" disabled={loading} onClick={() => setBatch(value => value + 1)}>
-          <RefreshCw size={16} /> {loading ? '加载中' : '换一换 / 刷新'}
+          <RefreshCw size={16} className={loading ? 'spin' : ''} /> {loading ? '搜索中' : '换一换 / 刷新'}
         </ActionButton>
       </div>
       <MusicHero
@@ -104,7 +123,7 @@ export default function Discover() {
       />
 
       {loading ? (
-        <TrackSkeleton />
+        <SearchingTracks found={matched} />
       ) : error ? (
         <EmptyLibrary
           icon={<RefreshCw size={38} />}

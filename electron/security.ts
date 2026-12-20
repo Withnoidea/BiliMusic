@@ -57,7 +57,9 @@ export function validateAudioUrl(value: string): string {
   const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
   const allowedHost = ['bilivideo.com', 'bilivideo.cn', 'akamaized.net']
     .some(domain => hostname === domain || hostname.endsWith('.' + domain))
-  if (!allowedHost || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || (url.port && url.port !== '443')) {
+  // Bilibili PCDN nodes (e.g. *.mcdn.bilivideo.cn) serve audio on port 8082/4483.
+  const allowedPort = !url.port || ['80', '443', '8082', '4483'].includes(url.port)
+  if (!allowedHost || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || !allowedPort) {
     throw new Error('不允许的音频源地址')
   }
   if (url.protocol === 'http:') url.protocol = 'https:'

@@ -33,7 +33,8 @@ async function matchSong(song: ChartSong): Promise<SearchResult | null> {
   if (existing) return existing
   const request = (async () => {
     const startAt = Math.max(Date.now(), nextSearchAt)
-    nextSearchAt = startAt + 350
+    // Spread searches across four workers instead of serializing every 350ms.
+    nextSearchAt = startAt + 150
     if (startAt > Date.now()) await new Promise(resolve => setTimeout(resolve, startAt - Date.now()))
     const response = await searchVideo(`${song.title} ${song.artist.split(' / ')[0]}`, 1, 20, { order: 'totalrank' })
     const choices = (response.result || []).map(video => ({ video, score: scoreSongVideo(song, { title: video.title, artist: video.author, duration: parseDuration(video.duration) }) })).filter((choice): choice is { video: SearchResult; score: number } => choice.score !== null).sort((a, b) => b.score - a.score || (b.video.play || 0) - (a.video.play || 0))
@@ -67,7 +68,7 @@ export async function getChartMusicFeed(options: MusicFeedOptions): Promise<Vide
   const used = new Set(options.seenTrackIds)
   let cursor = 0, consecutiveErrors = 0, searches = 0
   const maximumSearches = Math.max(24, requested * 2)
-  await Promise.all(Array.from({ length: 2 }, async () => {
+  await Promise.all(Array.from({ length: 4 }, async () => {
     while (cursor < candidates.length && result.length < requested && !options.signal?.aborted) {
       const order = cursor++, song = candidates[order]
       const cached = cachedMatch(song)
@@ -87,6 +88,7 @@ export async function getChartMusicFeed(options: MusicFeedOptions): Promise<Vide
           stat: { view: video.play || 0, like: 0, favorite: 0 },
           recommendation: { chartName: song.chartName, chartUrl: song.chartUrl, rank: song.rank, updatedAt: song.updatedAt, videoTitle: video.title.replace(/<[^>]*>/g, ''), uploader: video.author, stale: snapshot.stale },
         } })
+        options.onProgress?.(Math.min(result.length, requested), requested)
       } catch { consecutiveErrors++ }
     }
   }))
