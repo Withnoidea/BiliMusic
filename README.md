@@ -110,7 +110,7 @@ v1.4.0 引入的榜单发现、本地专辑封面补全与完整云听歌能力�
 
 ## 📸 当前客户端界面
 
-以下截图来自当前运行的 BiliMusic 客户端；账号区域与本地路径已作遮盖处理。
+以下截图来自当前运行的 BiliMusic 客户端；账号区域以占位框替代，云同步截图中的本地路径已作替换。
 
 <p align="center"><img src="./docs/screenshots/01-discovery.png" alt="发现页：公开榜单匹配结果与歌曲封面" width="95%" /></p>
 <p align="center"><img src="./docs/screenshots/02-recommendations.png" alt="推荐页：为你精选与猜你喜欢歌曲卡片" width="95%" /></p>
