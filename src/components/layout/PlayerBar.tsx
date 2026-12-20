@@ -9,6 +9,8 @@ import {
   SkipForward,
   Shuffle,
   Repeat,
+  Repeat1,
+  ListOrdered,
   Heart,
   ListPlus,
   Volume2,
@@ -24,8 +26,7 @@ import { useAddToPlaylist } from '@/contexts/AddToPlaylistContext'
 import PlayQueue from '@/components/PlayQueue'
 import PlayerSlider from '@/components/PlayerSlider'
 import { loadDesktopLyricsSettings, saveDesktopLyricsSettings } from '@/hooks/useDesktopLyrics'
-
-const repeatLabels = { none: '顺序播放（播完停止）', all: '列表循环', one: '单曲循环' } as const
+import { currentPlayMode, nextPlayMode, PLAY_MODE_LABELS } from '@/utils/playQueue'
 
 const spring = {
   type: 'spring',
@@ -62,6 +63,7 @@ export default function PlayerBar() {
   const coverUrl = artwork.url
   const ambient = useCoverColor(coverUrl)
   const remaining = Math.max(trackDuration - progress, 0)
+  const playMode = currentPlayMode(player.repeatMode, player.isShuffled)
 
   return (
     <motion.div
@@ -292,11 +294,22 @@ export default function PlayerBar() {
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
           <TransportButton
-            active={player.isShuffled}
-            onClick={() => player.setIsShuffled(!player.isShuffled)}
-            ariaLabel={player.isShuffled ? '关闭随机播放' : '开启随机播放'}
+            active={playMode !== 'sequence'}
+            onClick={() => {
+              const next = nextPlayMode(player.repeatMode, player.isShuffled)
+              player.setIsShuffled(next.isShuffled)
+              player.setRepeatMode(next.repeatMode)
+              player.showToast(`已切换为：${PLAY_MODE_LABELS[currentPlayMode(next.repeatMode, next.isShuffled)]}`)
+            }}
+            ariaLabel={PLAY_MODE_LABELS[playMode]}
           >
-            <Shuffle size={18} />
+            {playMode === 'shuffle'
+              ? <Shuffle size={18} />
+              : playMode === 'one'
+                ? <Repeat1 size={18} />
+                : playMode === 'loop'
+                  ? <Repeat size={18} />
+                  : <ListOrdered size={18} />}
           </TransportButton>
           <TransportButton onClick={player.prev} ariaLabel="上一首">
             <SkipBack size={21} />
@@ -308,41 +321,6 @@ export default function PlayerBar() {
           />
           <TransportButton onClick={player.next} ariaLabel="下一首">
             <SkipForward size={21} />
-          </TransportButton>
-          <TransportButton
-            active={player.repeatMode !== 'none'}
-            onClick={() => {
-              const modes = ['none', 'all', 'one'] as const
-              const idx = modes.indexOf(player.repeatMode)
-              const mode = modes[(idx + 1) % modes.length]
-              player.setRepeatMode(mode)
-              player.showToast(`已切换为：${repeatLabels[mode]}`)
-            }}
-            ariaLabel={repeatLabels[player.repeatMode]}
-          >
-            <span style={{ position: 'relative', display: 'flex' }}>
-              <Repeat size={18} />
-              {player.repeatMode === 'one' && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: -7,
-                    right: -9,
-                    minWidth: 12,
-                    height: 12,
-                    borderRadius: 8,
-                    background: 'rgba(0, 0, 0, 0.75)',
-                    color: '#fff',
-                    fontSize: 8,
-                    fontWeight: 800,
-                    lineHeight: '12px',
-                    textAlign: 'center',
-                  }}
-                >
-                  1
-                </span>
-              )}
-            </span>
           </TransportButton>
         </div>
 

@@ -1,4 +1,32 @@
-import type { Track } from '@/types'
+import type { Track, RepeatMode } from '@/types'
+
+export type PlayMode = 'sequence' | 'loop' | 'one' | 'shuffle'
+
+export const PLAY_MODE_LABELS: Record<PlayMode, string> = {
+  sequence: '顺序播放',
+  loop: '列表循环',
+  one: '单曲循环',
+  shuffle: '随机播放',
+}
+
+const PLAY_MODE_CYCLE: PlayMode[] = ['sequence', 'loop', 'one', 'shuffle']
+
+export function currentPlayMode(repeatMode: RepeatMode, isShuffled: boolean): PlayMode {
+  if (isShuffled) return 'shuffle'
+  if (repeatMode === 'one') return 'one'
+  if (repeatMode === 'all') return 'loop'
+  return 'sequence'
+}
+
+/** One button cycles through every playback mode without losing repeat support. */
+export function nextPlayMode(repeatMode: RepeatMode, isShuffled: boolean): { repeatMode: RepeatMode; isShuffled: boolean } {
+  const mode = currentPlayMode(repeatMode, isShuffled)
+  const next = PLAY_MODE_CYCLE[(PLAY_MODE_CYCLE.indexOf(mode) + 1) % PLAY_MODE_CYCLE.length]
+  if (next === 'shuffle') return { repeatMode: 'all', isShuffled: true }
+  if (next === 'loop') return { repeatMode: 'all', isShuffled: false }
+  if (next === 'one') return { repeatMode: 'one', isShuffled: false }
+  return { repeatMode: 'none', isShuffled: false }
+}
 
 export function shuffleArray<T>(items: T[], random = Math.random): T[] {
   const result = [...items]

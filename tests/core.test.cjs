@@ -249,6 +249,21 @@ test('shuffle visits all songs once and preserves history across metadata update
   assert.equal(tracks[0].id, '0', 'input remains ordered')
 })
 
+test('single play-mode button cycles sequence, list loop, single loop and shuffle', () => {
+  const { currentPlayMode, nextPlayMode, PLAY_MODE_LABELS } = load('src/utils/playQueue.ts')
+  let state = { repeatMode: 'none', isShuffled: false }
+  const visited = []
+  for (let i = 0; i < 4; i++) {
+    visited.push(currentPlayMode(state.repeatMode, state.isShuffled))
+    state = nextPlayMode(state.repeatMode, state.isShuffled)
+  }
+  assert.deepEqual(visited, ['sequence', 'loop', 'one', 'shuffle'])
+  assert.equal(JSON.stringify(state), JSON.stringify({ repeatMode: 'none', isShuffled: false }))
+  assert.equal(JSON.stringify(nextPlayMode('all', true)), JSON.stringify({ repeatMode: 'none', isShuffled: false }))
+  assert.equal(JSON.stringify(nextPlayMode('one', true)), JSON.stringify({ repeatMode: 'none', isShuffled: false }))
+  assert.deepEqual(visited.map(mode => PLAY_MODE_LABELS[mode]), ['顺序播放', '列表循环', '单曲循环', '随机播放'])
+})
+
 test('lyric bounds reach all four edges and remain visible on small/negative-origin screens', () => {
   const { clampLyricBounds } = load('electron/lyricGeometry.ts')
   for (const area of [{ x: 0, y: 0, width: 1920, height: 1040 }, { x: -800, y: -400, width: 800, height: 600 }]) {

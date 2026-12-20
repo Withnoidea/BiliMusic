@@ -5,7 +5,7 @@ import type { Track } from '@/types'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import {
-  ChevronDown, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat,
+  ChevronDown, Play, Pause, SkipBack, SkipForward, Shuffle, Repeat, Repeat1, ListOrdered,
   Heart, Volume2, VolumeX, Search, Music, Loader2, Maximize2, Minimize2, X, MessageCircle, ExternalLink, ThumbsUp, RefreshCw,
 } from 'lucide-react'
 import { usePlayer, usePlayerProgress } from '@/contexts/PlayerContext'
@@ -18,6 +18,7 @@ import type { LyricCandidate } from '@/services/lyrics'
 import { getVideoComments, type VideoComment } from '@/services/api'
 import { setLyricOffset, useLyricOffset } from '@/utils/lyricPreferences'
 import { exportLyricLrc, importLyricLrc } from '@/services/lyrics'
+import { currentPlayMode, nextPlayMode, PLAY_MODE_LABELS } from '@/utils/playQueue'
 
 const sliderTheme = {
   ['--track-bg']: 'rgba(255,255,255,0.18)',
@@ -42,6 +43,7 @@ export default function NowPlaying() {
   const ambient = useCoverColor(coverUrl)
   const lyrics = useLyrics(track, settings.showLyrics && (expanded || Boolean(track?.isLocal)))
   const duration = liveDuration || track?.duration || 0
+  const playMode = currentPlayMode(player.repeatMode, player.isShuffled)
   const [fullscreen, setFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -336,8 +338,23 @@ export default function NowPlaying() {
                   </div>
                 </div>
                 <div className="now-playing-control-cluster">
-                  <RoundIcon active={player.isShuffled} onClick={() => player.setIsShuffled(!player.isShuffled)} title="随机播放">
-                    <Shuffle size={20} />
+                  <RoundIcon
+                    active={playMode !== 'sequence'}
+                    onClick={() => {
+                      const next = nextPlayMode(player.repeatMode, player.isShuffled)
+                      player.setIsShuffled(next.isShuffled)
+                      player.setRepeatMode(next.repeatMode)
+                      player.showToast(`已切换为：${PLAY_MODE_LABELS[currentPlayMode(next.repeatMode, next.isShuffled)]}`)
+                    }}
+                    title={PLAY_MODE_LABELS[playMode]}
+                  >
+                    {playMode === 'shuffle'
+                      ? <Shuffle size={20} />
+                      : playMode === 'one'
+                        ? <Repeat1 size={20} />
+                        : playMode === 'loop'
+                          ? <Repeat size={20} />
+                          : <ListOrdered size={20} />}
                   </RoundIcon>
                   <RoundIcon onClick={player.prev} title="上一首">
                     <SkipBack size={27} />
@@ -356,19 +373,6 @@ export default function NowPlaying() {
                   </motion.button>
                   <RoundIcon onClick={player.next} title="下一首">
                     <SkipForward size={27} />
-                  </RoundIcon>
-                  <RoundIcon
-                    active={player.repeatMode !== 'none'}
-                    onClick={() => {
-                      const modes = ['none', 'all', 'one'] as const
-                      player.setRepeatMode(modes[(modes.indexOf(player.repeatMode) + 1) % 3])
-                    }}
-                    title="循环模式"
-                  >
-                    <span className="now-playing-repeat">
-                      <Repeat size={20} />
-                      {player.repeatMode === 'one' && <span>1</span>}
-                    </span>
                   </RoundIcon>
                   <RoundIcon active={commentsOpen} onClick={toggleComments} title="查看评论">
                     <MessageCircle size={20} />
