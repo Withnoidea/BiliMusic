@@ -191,14 +191,13 @@ export default function Sidebar() {
                 <motion.button
                   type="button"
                   aria-label="新建歌单"
-                  title="新建歌单"
                   className="sidebar-create-playlist"
                   onClick={() => setCreating(true)}
                   whileHover={{ scale: 1.08, backgroundColor: 'var(--sidebar-hover)' }}
                   whileTap={{ scale: 0.92 }}
-                  onMouseEnter={event => { if (collapsed) createTip.show(event.currentTarget) }}
+                  onMouseEnter={event => createTip.show(event.currentTarget)}
                   onMouseLeave={createTip.hide}
-                  onFocus={event => { if (collapsed) createTip.show(event.currentTarget) }}
+                  onFocus={event => createTip.show(event.currentTarget)}
                   onBlur={createTip.hide}
                 >
                   <Plus size={14} />

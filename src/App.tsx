@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { AddToPlaylistProvider } from '@/contexts/AddToPlaylistContext'
 import { ImportProvider } from '@/contexts/ImportContext'
 import LoginDialog from '@/components/LoginDialog'
+import { GlobalTitleTooltip } from '@/components/Tooltip'
 import MainLayout from '@/components/layout/MainLayout'
 const Discover = lazy(() => import('@/pages/Discover'))
 const SearchPage = lazy(() => import('@/pages/Search'))
@@ -55,6 +56,7 @@ export default function App() {
           <AddToPlaylistProvider>
             <ImportProvider>
               <DesktopLyricsBridge />
+              <GlobalTitleTooltip />
               <Routes>
                 <Route element={<MainLayout />}>
                   <Route path="/" element={<Discover />} />

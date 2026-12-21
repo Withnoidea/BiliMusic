@@ -98,6 +98,12 @@ const desktopLyrics = {
   setState: (patch) => ipcRenderer.send('desktop-lyrics:set-state', patch),
   // 解锁/锁定切换（锁定 = 鼠标穿透）
   toggleLock: () => ipcRenderer.send('desktop-lyrics:toggle-lock'),
+  // 桌面歌词悬浮工具栏的操作指令（上一首/播放暂停/下一首/锁定/关闭）
+  onCommand: (callback) => {
+    const listener = (_event, command) => callback(command)
+    ipcRenderer.on('desktop-lyrics:command', listener)
+    return () => ipcRenderer.removeListener('desktop-lyrics:command', listener)
+  },
 }
 
 contextBridge.exposeInMainWorld('electronAPI', {

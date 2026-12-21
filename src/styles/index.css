@@ -4112,6 +4112,7 @@ body {
 /* Player polish: the cover, not a fixed gradient, gives the room its colour. */
 .player-bar::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 18% 110%, rgba(var(--cover-color), .28), transparent 68%); transition: background 900ms ease; }
 .local-audio-badge { white-space: nowrap; display: inline-block; color: var(--color-primary); font: 650 9px/1.3 var(--font-body); letter-spacing: .08em; }
+.player-lyrics-glyph { font: 700 15px/1 var(--font-body); letter-spacing: 0; transform: translateY(-0.5px); }
 .player-slider:focus-visible { outline: 2px solid var(--color-primary) !important; outline-offset: 4px; border-radius: 8px; }
 .player-slider__tooltip { position: absolute; bottom: calc(100% + 7px); transform: translateX(-50%); padding: 5px 9px; border-radius: 7px; color: var(--color-foreground); background: var(--color-background); border: 1px solid var(--color-border); box-shadow: 0 4px 16px #0002; white-space: nowrap; font: 650 11px/1.3 var(--font-body); font-variant-numeric: tabular-nums; pointer-events: none; z-index: 5; }
 .now-playing-cover-glow { background: radial-gradient(ellipse, rgba(var(--cover-color), .55), transparent 68%); }
@@ -4248,12 +4249,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-primary);
   position: fixed;
   z-index: 320;
   pointer-events: none;
+  max-width: min(320px, calc(100vw - 24px));
   padding: 5px 9px;
   border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, .14);
   background: rgba(32, 33, 38, 0.94);
   color: #fff;
   font: 600 11px/1.3 var(--font-body);
-  white-space: nowrap;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   box-shadow: 0 8px 22px rgba(15, 17, 22, 0.22);
   animation: app-tooltip-in 120ms ease-out;
 }
@@ -4262,8 +4266,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--color-primary);
   transform: translate(-50%, -100%);
 }
 
+.app-tooltip--bottom {
+  transform: translate(-50%, 0);
+}
+
 .app-tooltip--right {
   transform: translateY(-50%);
+}
+
+.app-tooltip--multiline {
+  text-align: left;
+  line-height: 1.5;
 }
 
 @keyframes app-tooltip-in {

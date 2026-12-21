@@ -58,9 +58,11 @@
 .settings-lyric-preview p { margin: 12px 0 5px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
 .settings-lyric-preview .settings-lyric-preview__muted { color: #999aa9; font-size: 16px; }
 .settings-lyric-preview > span { color: #d1c2cd; font-size: 12px; }
-.settings-desktop-preview { margin: 0 22px 4px; padding: 22px 10px 13px; border-radius: 10px; background: linear-gradient(120deg, #454e59, #292d39); }
-.settings-desktop-preview > div { line-height: 1.5; overflow-wrap: anywhere; }
-.settings-desktop-preview small { display: block; margin-top: 5px; font-size: .65em; opacity: .65; }
+.settings-desktop-preview { margin: 0 22px 4px; padding: 22px 10px 13px; border-radius: 10px; background: linear-gradient(120deg, #454e59, #292d39); text-align: center; }
+.settings-desktop-preview > div { line-height: 1.5; overflow-wrap: anywhere; vertical-align: top; }
+.settings-desktop-preview__toolbar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 4px; color: rgba(255, 255, 255, .72); }
+.settings-desktop-preview__line { display: block; max-width: 100%; font-size: .92em; }
+.settings-desktop-preview small { display: block; margin-top: 3px; color: rgba(186, 213, 255, .94); font-size: .68em; opacity: .94; }
 .settings-desktop-preview > span { display: block; margin-top: 14px; color: #c4c7ce; text-align: center; font-size: 12px; }
 .settings-colors { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .settings-colors button { width: 23px; height: 23px; border: 1px solid #9a9a9a60; border-radius: 50%; cursor: pointer; }

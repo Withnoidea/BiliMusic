@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { usePlayer, usePlayerProgress } from '@/contexts/PlayerContext'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { useLyrics } from '@/hooks/useLyrics'
-import type { DesktopLyricsStyle } from '@/types/electron.d'
-import type { LyricLine } from '@/services/lyrics'
+import type { DesktopLyricCommand, DesktopLyricsStyle } from '@/types/electron.d'
 import { useLyricOffset } from '@/utils/lyricPreferences'
+import { activeLyricIndex, buildDesktopLyricDisplay } from '@/utils/desktopLyrics'
 
 export interface DesktopLyricsSettings {
   enabled: boolean
@@ -58,28 +59,13 @@ export function saveDesktopLyricsSettings(s: DesktopLyricsSettings) {
   }
 }
 
-function activeLineIndex(lines: LyricLine[], t: number): number {
-  let lo = 0
-  let hi = lines.length - 1
-  let res = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (lines[mid].time <= t) {
-      res = mid
-      lo = mid + 1
-    } else {
-      hi = mid - 1
-    }
-  }
-  return res
-}
-
 /**
  * 桌面歌词桥：把当前曲目/进度/歌词推送到主进程的桌面歌词窗口。
  * 挂载在 App 顶层，始终活跃（enabled 时）。
  */
 export function useDesktopLyricsBridge() {
   const player = usePlayer()
+  const navigate = useNavigate()
   const { progress } = usePlayerProgress()
   const { settings } = useAppSettings()
   const track = player.currentTrack
@@ -99,6 +85,25 @@ export function useDesktopLyricsBridge() {
 
   useEffect(() => {
     const api = window.electronAPI?.desktopLyrics
+    if (!api?.onCommand) return
+    return api.onCommand((command: DesktopLyricCommand) => {
+      if (command === 'toggle-play') player.togglePlay()
+      else if (command === 'prev') player.prev()
+      else if (command === 'next') player.next()
+      else if (command === 'toggle-lock') {
+        const current = loadDesktopLyricsSettings()
+        saveDesktopLyricsSettings({ ...current, locked: !current.locked })
+      } else if (command === 'close-lyrics') {
+        const current = loadDesktopLyricsSettings()
+        saveDesktopLyricsSettings({ ...current, enabled: false })
+      } else if (command === 'open-settings') {
+        navigate('/settings?section=lyrics', { state: { fromDesktopLyrics: Date.now() } })
+      }
+    })
+  }, [player.togglePlay, player.prev, player.next, navigate])
+
+  useEffect(() => {
+    const api = window.electronAPI?.desktopLyrics
     if (!api) return
     if (!dl.enabled || !settings.showLyrics) {
       api.setState({ visible: false })
@@ -109,18 +114,26 @@ export function useDesktopLyricsBridge() {
     const result = lyrics.result
     let line = ''
     let nextLine = ''
-    if (result?.synced && result.lines.length) {
-      const idx = activeLineIndex(result.lines, progress + offset)
-      if (idx >= 0) line = result.lines[idx].text
-      if (dl.style.lineMode !== 'single' && idx + 1 < result.lines.length) nextLine = result.lines[idx + 1].text
+    let lineProgress = 1
+    if (result?.instrumental) {
+      line = '此歌曲为没有填词的纯音乐，请您欣赏'
+      if (dl.style.lineMode !== 'single') nextLine = ''
+      lineProgress = 1
+    } else if (result?.synced && result.lines.length) {
+      const idx = activeLyricIndex(result.lines, progress + offset)
+      const display = buildDesktopLyricDisplay(result.lines, progress + offset, dl.style.lineMode || 'double')
+      line = display.line
+      nextLine = display.nextLine
+      lineProgress = idx < 0 ? 0 : display.progress
     } else if (result && !result.synced) {
-      // 无同步歌词：滚动显示前几行文本（简单处理，显示第一行）
+      // 无同步歌词：显示首行文本
       line = result.lines[0]?.text || ''
+      if (dl.style.lineMode !== 'single') nextLine = result.lines[1]?.text || ''
     }
     if (!line && track && player.isPlaying) line = `${track.title} · ${track.artist || ''}`
 
-    // 节流：内容+样式都没变就不推送
-    const sig = JSON.stringify([line, nextLine, dl.style, dl.locked, player.isPlaying, Boolean(track)])
+    // 节流：内容+样式+进度都没变就不推送
+    const sig = JSON.stringify([line, nextLine, Math.round(lineProgress * 1000), dl.style, dl.locked, player.isPlaying, Boolean(track)])
     if (sig === lastSentRef.current) return
     lastSentRef.current = sig
 
@@ -128,6 +141,7 @@ export function useDesktopLyricsBridge() {
       visible: Boolean(track) || !dl.locked,
       line,
       nextLine,
+      progress: lineProgress,
       isPlaying: player.isPlaying,
       hasTrack: Boolean(track),
       locked: dl.locked,

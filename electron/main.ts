@@ -1,4 +1,5 @@
 import { clampLyricBounds } from './lyricGeometry'
+import { getLyricHtml } from './lyricWindowHtml'
 import { app, BrowserWindow, Tray, ipcMain, nativeImage, net, protocol, screen, session, shell, dialog, globalShortcut } from 'electron'
 import { createHash } from 'node:crypto'
 import fs from 'fs'
@@ -514,6 +515,7 @@ export interface DesktopLyricState {
   visible: boolean
   line: string
   nextLine: string
+  progress: number
   isPlaying: boolean
   hasTrack: boolean
   locked: boolean
@@ -524,199 +526,17 @@ let lyricState: DesktopLyricState = {
   visible: false,
   line: '',
   nextLine: '',
+  progress: 1,
   isPlaying: false,
   hasTrack: false,
   locked: true,
   style: {},
 }
 
-function getLyricHtml() {
-  return `<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-    html, body { background: transparent; overflow: hidden; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-    #root {
-      width: 100vw;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: default;
-    }
-    /* 拖动条与歌词同在一个 flex 流里，间距恒定 —— 与窗口高度无关，
-       避免过去"badge 钉顶部 + 歌词居中"导致间距随窗口高度变化。 */
-    .stack {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      position: relative;
-      width: 100%;
-      max-width: 100%;
-      padding: 4px;
-      touch-action: none;
-      min-width: 0;
-    }
-    #dragBar {
-      position: absolute; top: 4px; right: 8px; z-index: 2;
-      padding: 3px 8px; border-radius: 8px;
-      background: rgba(0,0,0,.6); color: rgba(255,255,255,.8);
-      font-size: 10px; pointer-events: none;
-      opacity: 0; transition: opacity .15s;
-    }
-    body.unlocked.hint #dragBar { opacity: 1; }
-    body.unlocked #root { cursor: grab; touch-action: none; }
-    body.dragging #root { cursor: grabbing; }
-    body.dragging #dragBar { opacity: 0; }
-    .lyric-box {
-      width: 100%;
-      min-width: 0;
-      max-width: 100%;
-      text-align: center;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .line { display: block; width: 100%; max-width: 100%; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 2px 12px rgba(0,0,0,.65); }
-    .line.preview { opacity: .65; }
-    .line.next { opacity: .55; font-size: .72em; margin-top: 2px; }
-    body.unlocked .lyric-box {
-      outline: 1px dashed rgba(255, 255, 255, .4);
-      outline-offset: -1px;
-      border-radius: 8px;
-    }
-  </style>
-</head>
-<body>
-  <div id="root">
-    <div class="stack">
-      <div id="dragBar">按住歌词拖动 · 在设置中锁定</div>
-      <div class="lyric-box">
-        <span class="line current" id="line"></span>
-        <span class="line next" id="nextLine"></span>
-      </div>
-    </div>
-  </div>
-  <script>
-    const ipcRenderer = window.auxiliaryIPC
-    const lineEl = document.getElementById('line')
-    const nextEl = document.getElementById('nextLine')
-    const dragTarget = document.getElementById('root')
-
-    let style = {}
-    let dragging = false
-    let pointerId = -1
-    let heartbeat = null
-    let hintTimer = null
-
-    function applyStyle(s) {
-      style = s || {}
-      const box = document.querySelector('.lyric-box')
-      const line = lineEl
-      box.style.fontSize = Math.min(72, Math.max(16, Number(style.fontSize) || 28)) + 'px'
-      line.style.fontWeight = style.bold ? '800' : '600'
-      box.style.color = style.color || '#ff375f'
-      box.style.textAlign = style.alignment === 'left' ? 'left' : 'center'
-      box.style.opacity = String(Math.min(100, Math.max(40, Number(style.opacity) || 100)) / 100)
-      nextEl.style.fontWeight = style.bold ? '800' : '600'
-      if (style.outline) {
-        const ow = style.outlineWidth || 2
-        const oc = style.outlineColor || 'rgba(0,0,0,.85)'
-        line.style.textShadow = [0,1,2,3,4,5,6,7,8].flatMap(dx =>
-          [0,1,2,3,4,5,6,7,8].map(dy =>
-            (dx*dx+dy*dy <= ow*ow && (dx||dy)) ? \`\${dx}px \${dy}px 0 \${oc}\` : []
-          )
-        ).filter(Boolean).join(',') + ', 0 2px 12px rgba(0,0,0,.4)'
-      } else {
-        line.style.textShadow = style.shadow === false ? 'none' : '0 2px 12px rgba(0,0,0,.5)'
-      }
-      if (style.showBg) {
-        box.style.background = style.bgColor || 'rgba(0,0,0,.35)'
-        box.style.padding = '8px 18px'
-        box.style.borderRadius = (style.bgRadius || 12) + 'px'
-      } else {
-        box.style.background = 'transparent'
-        box.style.padding = '0'
-        box.style.borderRadius = '0'
-      }
-      nextEl.style.textShadow = line.style.textShadow
-    }
-
-    // Native cursor coordinates are sampled by the main process in DIP coordinates.
-    // Pointer capture + window-level release/cancel/blur cover releases outside the text.
-    function endDrag(notify = true) {
-      if (!dragging) return
-      dragging = false
-      clearInterval(heartbeat)
-      heartbeat = null
-      document.body.classList.remove('dragging')
-      try { if (pointerId >= 0) dragTarget.releasePointerCapture(pointerId) } catch (_) {}
-      pointerId = -1
-      if (notify) ipcRenderer.send('desktop-lyrics:drag:end')
-    }
-    dragTarget.addEventListener('pointerenter', () => {
-      document.body.classList.add('hint')
-      clearTimeout(hintTimer)
-      hintTimer = setTimeout(() => document.body.classList.remove('hint'), 1400)
-    })
-    dragTarget.addEventListener('pointerleave', () => document.body.classList.remove('hint'))
-    dragTarget.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !document.body.classList.contains('unlocked')) return
-      endDrag()
-      dragging = true
-      pointerId = e.pointerId
-      document.body.classList.add('dragging')
-      try { dragTarget.setPointerCapture(pointerId) } catch (_) { endDrag(); return }
-      ipcRenderer.send('desktop-lyrics:drag:start')
-      heartbeat = setInterval(() => ipcRenderer.send('desktop-lyrics:drag:move'), 100)
-      e.preventDefault()
-    })
-    window.addEventListener('pointermove', (e) => {
-      if (!dragging) return
-      if (!(e.buttons & 1)) { endDrag(); return }
-      ipcRenderer.send('desktop-lyrics:drag:move')
-    }, true)
-    for (const name of ['pointerup', 'pointercancel', 'mouseup', 'blur', 'pagehide']) {
-      window.addEventListener(name, () => endDrag(), true)
-    }
-    window.addEventListener('mousemove', e => { if (dragging && !(e.buttons & 1)) endDrag() }, true)
-    dragTarget.addEventListener('lostpointercapture', () => endDrag())
-    document.addEventListener('visibilitychange', () => { if (document.hidden) endDrag() })
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') endDrag() })
-    ipcRenderer.on('desktop-lyrics:drag:ended', () => endDrag(false))
-
-    ipcRenderer.on('desktop-lyrics:state', (_e, s) => {
-      if (!s) return
-      if (s.style) applyStyle(s.style)
-      const preview = !s.hasTrack || !s.line
-      lineEl.textContent = preview ? 'BiliMusic · 桌面歌词已就绪' : s.line
-      lineEl.classList.toggle('preview', preview)
-      nextEl.textContent = s.hasTrack ? s.nextLine || '' : ''
-      nextEl.style.display = s.hasTrack && s.nextLine && style.lineMode !== 'single' ? 'block' : 'none'
-      if (s.locked || !s.visible) endDrag()
-      document.body.classList.toggle('unlocked', !s.locked)
-      document.body.classList.toggle('locked', Boolean(s.locked))
-    })
-
-    applyStyle({})
-    lineEl.textContent = 'BiliMusic · 桌面歌词已就绪'
-    lineEl.classList.add('preview')
-    nextEl.style.display = 'none'
-  </script>
-</body>
-</html>`
-}
-
-// 固定最大宽度，按字体和行数计算高度；短句切成长句时不会改变横向锚点。
-const LYRIC_W = 900
-const LYRIC_H = 140
+// 固定宽度（与悬停面板 720px 等宽并留出阴影边距）：窗口紧贴歌词面板，
+// 拖动时可一直移到屏幕边缘，面板长度不随歌词长短变化。
+const LYRIC_W = 728
+const LYRIC_H = 142
 const LYRIC_BOUNDS_KEY = 'desktop_lyrics_position'
 
 function readLyricPosition(): { x: number; y: number } | null {
@@ -744,7 +564,8 @@ function clampLyricPosition(x: number, y: number, display = screen.getDisplayNea
   x: Math.round(x + LYRIC_W / 2), y: Math.round(y + LYRIC_H / 2),
 })): Electron.Rectangle {
   const font = Math.min(72, Math.max(16, Number(lyricState.style.fontSize) || 28))
-  const height = Math.min(display.workArea.height - 8, Math.ceil(font * 1.35 * (lyricState.nextLine ? 1.72 : 1) + (lyricState.style.showBg ? 18 : 2) + 8))
+  // 面板包含顶部悬浮工具栏和上下内边距，固定预留空间避免悬停时高度跳动。
+  const height = Math.min(display.workArea.height - 8, Math.ceil(font * 1.35 * (lyricState.nextLine ? 1.72 : 1) + 48 + (lyricState.style.showBg ? 8 : 0)))
   return clampLyricBounds(x, y, Math.min(LYRIC_W, display.workArea.width - 8), height, display.workArea)
 }
 
@@ -783,19 +604,42 @@ function createLyricWindow() {
   lyricWindow.on('blur', endLyricDrag)
   lyricWindow.on('hide', endLyricDrag)
   lyricWindow.webContents.on('render-process-gone', endLyricDrag)
-  lyricWindow.on('closed', () => { endLyricDrag(); lyricWindow = null })
+  lyricWindow.on('closed', () => { endLyricDrag(); stopLyricHoverPoll(); lyricMouseThrough = false; lyricWindow = null })
   return lyricWindow
+}
+
+let lyricHoverTimer: ReturnType<typeof setInterval> | null = null
+let lyricMouseThrough = false
+
+function setLyricMouseThrough(through: boolean) {
+  if (!lyricWindow || lyricWindow.isDestroyed() || lyricMouseThrough === through) return
+  lyricMouseThrough = through
+  lyricWindow.setIgnoreMouseEvents(through, through ? { forward: true } : undefined)
+}
+
+function stopLyricHoverPoll() {
+  if (lyricHoverTimer) { clearInterval(lyricHoverTimer); lyricHoverTimer = null }
 }
 
 function applyLyricLock() {
   if (!lyricWindow || lyricWindow.isDestroyed()) return
-  if (lyricState.locked) {
-    // 锁定 = 鼠标穿透，不挡桌面操作
-    lyricWindow.setIgnoreMouseEvents(true, { forward: true })
-  } else {
-    // 解锁 = 接收鼠标事件，由拖动条上的 pointer 事件驱动移动
-    lyricWindow.setIgnoreMouseEvents(false)
+  stopLyricHoverPoll()
+  if (!lyricState.locked) {
+    // 解锁 = 接收鼠标事件，可拖动/点击工具栏
+    setLyricMouseThrough(false)
+    return
   }
+  // 锁定 = 默认鼠标穿透不挡桌面；光标移入歌词区域时临时接收事件，
+  // 悬停同样显示工具栏，可解锁、切歌或打开歌词设置。
+  setLyricMouseThrough(true)
+  lyricHoverTimer = setInterval(() => {
+    if (!lyricWindow || lyricWindow.isDestroyed() || !lyricState.locked) return
+    if (!lyricWindow.isVisible()) { setLyricMouseThrough(true); return }
+    const point = screen.getCursorScreenPoint()
+    const bounds = lyricWindow.getBounds()
+    const inside = point.x >= bounds.x && point.x < bounds.x + bounds.width && point.y >= bounds.y && point.y < bounds.y + bounds.height
+    setLyricMouseThrough(!inside)
+  }, 100)
 }
 
 function showLyricWindow() {
@@ -816,6 +660,7 @@ function showLyricWindow() {
 }
 
 function hideLyricWindow() {
+  stopLyricHoverPoll()
   lyricWindow?.hide()
 }
 
@@ -887,6 +732,14 @@ ipcMain.on('desktop-lyrics:toggle-lock', () => {
   if (lyricState.locked) endLyricDrag()
   applyLyricLock()
   pushLyricState()
+})
+
+const DESKTOP_LYRIC_COMMANDS = new Set(['toggle-play', 'prev', 'next', 'toggle-lock', 'close-lyrics', 'open-settings'])
+ipcMain.on('desktop-lyrics:command', (event, command) => {
+  if (!lyricWindow || lyricWindow.isDestroyed() || event.sender !== lyricWindow.webContents) return
+  if (typeof command !== 'string' || !DESKTOP_LYRIC_COMMANDS.has(command)) return
+  if (command === 'open-settings') showMainWindow()
+  mainWindow?.webContents.send('desktop-lyrics:command', command)
 })
 
 

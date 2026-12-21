@@ -107,15 +107,19 @@ export interface DesktopLyricsStatePatch {
   visible?: boolean
   line?: string
   nextLine?: string
+  progress?: number
   isPlaying?: boolean
   hasTrack?: boolean
   locked?: boolean
   style?: Partial<DesktopLyricsStyle>
 }
 
+export type DesktopLyricCommand = 'toggle-play' | 'prev' | 'next' | 'toggle-lock' | 'close-lyrics' | 'open-settings'
+
 interface DesktopLyricsApi {
   setState: (patch: DesktopLyricsStatePatch) => void
   toggleLock: () => void
+  onCommand?: (callback: (command: DesktopLyricCommand) => void) => () => void
 }
 
 export interface TrayPlayerState {

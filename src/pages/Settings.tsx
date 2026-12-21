@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useLocation } from 'react-router-dom'
 import { Captions, Check, Cloud, Download, FileDown, FileUp, FolderOpen, Github, Info, LogIn, LogOut, Monitor, Moon, Music2, Palette, RefreshCw, Settings as SettingsIcon, Sun, UserRound } from 'lucide-react'
 import { MusicPageShell } from '@/components/AppleMusicPage'
 import { SegmentedControl, SettingsGroup, SettingsRow, StyledSelect, ToggleSwitch } from '@/components/settings/SettingsControls'
@@ -25,6 +25,7 @@ const sections = [
 
 export default function Settings() {
   const [params] = useSearchParams()
+  const location = useLocation()
   const { mode, setMode } = useTheme()
   const { settings, setAppSettings } = useAppSettings()
   const { isLoggedIn, username, avatar, logout, setShowLogin } = useAuth()
@@ -48,6 +49,17 @@ export default function Settings() {
     })
     pageRef.current?.setAttribute('data-no-matches', String(matches === 0))
   }, [active, query])
+
+  // 支持从桌面歌词的“歌词设置”按钮等入口再次导航到指定分类（含同路径重复进入）
+  useEffect(() => {
+    const section = new URLSearchParams(location.search).get('section')
+    if (!section || !sections.some(item => item.id === section)) return
+    setActive(section)
+    if ((location.state as { fromDesktopLyrics?: number } | null)?.fromDesktopLyrics) {
+      setQuery('')
+      pageRef.current?.closest<HTMLElement>('main.app-content')?.scrollTo({ top: 0, behavior: 'instant' })
+    }
+  }, [location])
 
   useEffect(() => {
     let disposed = false

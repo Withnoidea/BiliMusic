@@ -16,7 +16,6 @@ import {
   Volume2,
   VolumeX,
   ListMusic,
-  Mic,
   Music,
   Maximize2,
 } from 'lucide-react'
@@ -360,7 +359,7 @@ export default function PlayerBar() {
             saveDesktopLyricsSettings({ ...loadDesktopLyricsSettings(), enabled: !desktopLyrics.enabled })
           }}
         >
-          <Mic size={18} />
+          <span aria-hidden='true' className='player-lyrics-glyph'>词</span>
         </IconButton>
 
         <IconButton
