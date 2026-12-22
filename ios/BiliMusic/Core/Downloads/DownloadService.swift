@@ -264,9 +264,17 @@ final class DownloadService {
         didPrepare = true
         let session = ensureSession()
         Task { @MainActor [weak self] in
-            let tasks = await session.getAllTasks()
+            let tasks = await Self.allTasks(for: session)
             guard let self else { return }
             self.reconcile(tasks: tasks)
+        }
+    }
+
+    private static func allTasks(for session: URLSession) async -> [URLSessionTask] {
+        await withCheckedContinuation { continuation in
+            session.getAllTasks { tasks in
+                continuation.resume(returning: tasks)
+            }
         }
     }
 

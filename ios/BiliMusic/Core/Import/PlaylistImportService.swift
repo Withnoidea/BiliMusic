@@ -182,13 +182,13 @@ actor PlaylistImportService {
             throw PlaylistImportError.emptyPlaylist
         }
         let name = playlist.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let detail = playlist.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let descriptionText = playlist.description?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ExternalPlaylist(
             source: .netease,
             sourceID: id,
             name: (name?.isEmpty == false ? name : nil) ?? "网易云歌单",
             coverURL: Formatters.normalizeCoverURL(playlist.coverImgUrl),
-            detail: detail?.isEmpty == true ? nil : detail,
+            detail: descriptionText?.isEmpty == true ? nil : descriptionText,
             tracks: tracks
         )
     }
@@ -227,7 +227,7 @@ actor PlaylistImportService {
             throw PlaylistImportError.invalidLink
         }
         let firstData = try await externalFetch(url: firstURL, method: "GET", headers: Self.qqAPIHeaders, body: nil)
-        var response: QQPlaylistResponse = try parseQQJSON(QQPlaylistResponse.self, from: firstData)
+        let response: QQPlaylistResponse = try parseQQJSON(QQPlaylistResponse.self, from: firstData)
         guard let cd = response.cdlist?.first else {
             throw PlaylistImportError.fetch("QQ音乐歌单获取失败：可能需要登录或歌单不存在")
         }
