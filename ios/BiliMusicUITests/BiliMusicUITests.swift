@@ -71,6 +71,9 @@ final class BiliMusicUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["播放音质"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["下载音质"].exists)
-        XCTAssertTrue(app.staticTexts["外观主题"].exists)
+        XCTAssertTrue(app.staticTexts["外观"].exists)
+        XCTAssertTrue(app.segmentedControls.buttons["跟随系统"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls.buttons["浅色"].exists)
+        XCTAssertTrue(app.segmentedControls.buttons["深色"].exists)
     }
 }

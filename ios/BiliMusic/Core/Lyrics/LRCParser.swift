@@ -1,7 +1,7 @@
 import Foundation
 
 enum LRCParser {
-    private static let timeTagPattern = "\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?\\]"
+    private static let timeTagPattern = "\\[(\\d{1,2}):(\\d{2})(?:([.:])(\\d{1,3}))?\\]"
     private static let metaPattern = "^(ti|ar|al|by|offset|kana|tool|length):"
     private static let bracketedMetaPattern = "^\\[(?:ti|ar|al|by|offset|kana|tool|length):.*\\]$"
     private static let offsetPattern = "\\[offset:([+-]?\\d+)\\]"
@@ -58,12 +58,18 @@ enum LRCParser {
                 let minutes = Int(nsLine.substring(with: match.range(at: 1))) ?? 0
                 let seconds = Int(nsLine.substring(with: match.range(at: 2))) ?? 0
                 var fractionMs = 0
-                if match.numberOfRanges >= 4, match.range(at: 3).location != NSNotFound {
-                    var fraction = nsLine.substring(with: match.range(at: 3))
-                    while fraction.count < 3 {
-                        fraction += "0"
+                if match.numberOfRanges >= 5, match.range(at: 4).location != NSNotFound {
+                    let fraction = nsLine.substring(with: match.range(at: 4))
+                    let separator = nsLine.substring(with: match.range(at: 3))
+                    if separator == ":" {
+                        fractionMs = Int(fraction) ?? 0
+                    } else {
+                        var padded = fraction
+                        while padded.count < 3 {
+                            padded += "0"
+                        }
+                        fractionMs = Int(String(padded.prefix(3))) ?? 0
                     }
-                    fractionMs = Int(String(fraction.prefix(3))) ?? 0
                 }
                 let totalMs = ((minutes * 60) + seconds) * 1000 + fractionMs
                 entries.append(Entry(ms: max(0, totalMs - offsetMs), text: text, order: order))
