@@ -13,11 +13,12 @@ if [ ! -d "$APP_PATH" ]; then
   echo "App bundle not found: $APP_PATH" >&2
   exit 1
 fi
-APP_NAME="$(basename "$APP_PATH")"
-if [ "$APP_NAME" != "BiliMusic.app" ]; then
-  echo "Expected BiliMusic.app, got: $APP_NAME" >&2
+APP_BUNDLE_NAME="$(basename "$APP_PATH")"
+if [ "$APP_BUNDLE_NAME" != "BiliMusic.app" ]; then
+  echo "Expected BiliMusic.app, got: $APP_BUNDLE_NAME" >&2
   exit 1
 fi
+APP_NAME="${APP_BUNDLE_NAME%.app}"
 if [ -d "$APP_PATH/_CodeSignature" ]; then
   echo "Refusing to package a signed app bundle: $APP_PATH" >&2
   exit 1
@@ -40,7 +41,7 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 mkdir -p "$STAGE_DIR/Payload"
 cp -R "$APP_PATH" "$STAGE_DIR/Payload/"
 find "$STAGE_DIR/Payload" -name '.DS_Store' -delete
-chmod +x "$STAGE_DIR/Payload/$APP_NAME/$EXECUTABLE"
+chmod +x "$STAGE_DIR/Payload/$APP_BUNDLE_NAME/$EXECUTABLE"
 
 IPA_NAME="BiliMusic-unsigned.ipa"
 IPA_PATH="$OUT_DIR/$IPA_NAME"

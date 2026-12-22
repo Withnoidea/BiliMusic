@@ -158,6 +158,14 @@ class ConfigConsistencyTests(unittest.TestCase):
         for script in ("install-xcodegen.sh", "ci-select-simulator.py", "package-unsigned-ipa.sh", "verify_ipa.py"):
             self.assertTrue((SCRIPTS_DIR / script).is_file(), f"missing script: {script}")
 
+    def test_packaging_metadata_matches_verifier(self):
+        package = (SCRIPTS_DIR / "package-unsigned-ipa.sh").read_text(encoding="utf-8")
+        verifier = (SCRIPTS_DIR / "verify_ipa.py").read_text(encoding="utf-8")
+        self.assertIn('APP_BUNDLE_NAME="$(basename "$APP_PATH")"', package)
+        self.assertIn('APP_NAME="${APP_BUNDLE_NAME%.app}"', package)
+        self.assertIn("printf 'APP_NAME=%s\\n' \"$APP_NAME\"", package)
+        self.assertIn('EXPECTED_APP_NAME = "BiliMusic"', verifier)
+
     def test_readme_documents_delivery_and_limitations(self):
         readme = IOS_ROOT / "README.md"
         self.assertTrue(readme.is_file(), "ios/README.md is missing")
