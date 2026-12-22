@@ -17,3 +17,13 @@
 # Generated QA logs, reports, profiles and screenshots
 /artifacts/
 *.log
+
+# iOS generated build output (sources and docs under ios/ are tracked)
+/ios/.artifacts/
+/ios/BiliMusic.xcodeproj/
+/ios/build/
+/ios/DerivedData/
+*.xcresult
+*.ipa
+__pycache__/
+*.pyc

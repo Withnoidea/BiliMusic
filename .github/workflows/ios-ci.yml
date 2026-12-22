@@ -1,0 +1,159 @@
+name: iOS CI
+
+on:
+  push:
+    branches:
+      - codex/ios-mvp
+      - master
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ci.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: iOS tests, unsigned Release build and IPA
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
+    env:
+      IOS_XCODE_VERSION: ${{ vars.IOS_XCODE_VERSION }}
+      XCODEGEN_VERSION: '2.49.1'
+      SCHEME: BiliMusic
+      DERIVED_DATA: ios/.artifacts/DerivedData
+      ARTIFACT_DIR: ios/.artifacts/ipa
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show runner toolchain
+        run: |
+          set -euo pipefail
+          echo "Runner: ${RUNNER_OS} ${RUNNER_ARCH} ${ImageOS:-unknown}"
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          xcrun simctl list runtimes
+          python3 --version
+          ruby --version
+
+      - name: Select Xcode version from repository variable
+        if: ${{ env.IOS_XCODE_VERSION != '' }}
+        run: |
+          set -euo pipefail
+          echo "Requested Xcode: ${IOS_XCODE_VERSION}"
+          XCODE_APP="/Applications/Xcode_${IOS_XCODE_VERSION}.app"
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "Requested Xcode is not installed on this runner: ${XCODE_APP}" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: bash ios/Scripts/install-xcodegen.sh
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodegen --version
+          xcodegen generate
+          test -d BiliMusic.xcodeproj
+          xcodebuild -list -project BiliMusic.xcodeproj
+
+      - name: Validate tooling scripts and YAML files
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ios/Scripts/ci-select-simulator.py ios/Scripts/verify_ipa.py ios/Tests/Tooling/*.py
+          bash -n ios/Scripts/install-xcodegen.sh ios/Scripts/package-unsigned-ipa.sh
+          python3 -m unittest discover -s ios/Tests/Tooling -p 'test_*.py' -v
+          ruby -ryaml -e 'ARGV.each { |path| YAML.load_file(path); puts "YAML OK: #{path}" }' ios/project.yml .github/workflows/ios-ci.yml
+
+      - name: Select iPhone simulator
+        run: |
+          set -euo pipefail
+          mkdir -p ios/.artifacts
+          xcrun simctl list devices available --json > ios/.artifacts/simulators.json
+          python3 ios/Scripts/ci-select-simulator.py --input ios/.artifacts/simulators.json --min-ios 17 --format github-env >> "$GITHUB_ENV"
+          grep '^SIM_' "$GITHUB_ENV"
+
+      - name: Run unit and UI tests on simulator
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          mkdir -p ios/.artifacts
+          echo "Simulator: ${SIM_NAME} (${SIM_UDID}) ${SIM_RUNTIME}"
+          xcodebuild test \
+            -project ios/BiliMusic.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${SIM_UDID}" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath ios/.artifacts/TestResults.xcresult \
+            -parallel-testing-enabled NO \
+            2>&1 | tee ios/.artifacts/test.log
+
+      - name: Build unsigned Release device app
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project ios/BiliMusic.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath ios/.artifacts/BuildResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            2>&1 | tee ios/.artifacts/build.log
+
+      - name: Package unsigned IPA and verify it
+        run: |
+          set -euo pipefail
+          APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/BiliMusic.app"
+          test -d "$APP_PATH"
+          bash ios/Scripts/package-unsigned-ipa.sh "$APP_PATH" "$ARTIFACT_DIR"
+          python3 ios/Scripts/verify_ipa.py "$ARTIFACT_DIR/BiliMusic-unsigned.ipa"
+          cat "$ARTIFACT_DIR/BUILD_INFO.txt"
+          ls -l "$ARTIFACT_DIR"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiliMusic-unsigned-ipa
+          path: |
+            ios/.artifacts/ipa/BiliMusic-unsigned.ipa
+            ios/.artifacts/ipa/BiliMusic-unsigned.ipa.sha256
+            ios/.artifacts/ipa/BUILD_INFO.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload logs and xcresult on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ios/.artifacts/*.log
+            ios/.artifacts/TestResults.xcresult
+            ios/.artifacts/BuildResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

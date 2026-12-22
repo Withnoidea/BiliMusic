@@ -1,0 +1,104 @@
+name: BiliMusic
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: false
+configs:
+  Debug: debug
+  Release: release
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      ENABLE_TESTABILITY: YES
+    Release:
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+      ENABLE_TESTABILITY: NO
+targets:
+  BiliMusic:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: BiliMusic
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/PrivacyInfo.xcprivacy"
+          - "Resources/Assets.xcassets"
+      - path: BiliMusic/Resources/Assets.xcassets
+        buildPhase: resources
+      - path: BiliMusic/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.bilimusic
+        PRODUCT_NAME: BiliMusic
+        INFOPLIST_FILE: BiliMusic/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        ENABLE_PREVIEWS: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+  BiliMusicTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: BiliMusicTests
+    dependencies:
+      - target: BiliMusic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.bilimusic.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/BiliMusic.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BiliMusic"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  BiliMusicUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: BiliMusicUITests
+    dependencies:
+      - target: BiliMusic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.bilimusic.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: BiliMusic
+schemes:
+  BiliMusic:
+    build:
+      targets:
+        BiliMusic: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - BiliMusicTests
+        - BiliMusicUITests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

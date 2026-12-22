@@ -1,0 +1,11 @@
+// Public configuration for BiliMusic iOS.
+// com.example.bilimusic is an unregistered placeholder Bundle ID.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.bilimusic
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
