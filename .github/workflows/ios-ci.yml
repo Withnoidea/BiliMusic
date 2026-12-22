@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build-and-test:
     name: iOS tests, unsigned Release build and IPA
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     env:
       IOS_XCODE_VERSION: ${{ vars.IOS_XCODE_VERSION }}

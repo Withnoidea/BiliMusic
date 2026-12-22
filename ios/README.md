@@ -107,7 +107,7 @@ python3 -m unittest discover -s Tests/Tooling -p 'test_*.py' -v
 6. `package-unsigned-ipa.sh` 打包并用 `verify_ipa.py` 校验，上传 artifact `BiliMusic-unsigned-ipa`（IPA + `.sha256` + `BUILD_INFO.txt`，保留 14 天）。
 7. 失败时上传 `ios/.artifacts/*.log` 与 `.xcresult`（`if: failure()`），不使用 `continue-on-error` 或 `|| true` 绕过失败。
 
-runner 标签由仓库变量 `IOS_RUNNER` 控制，默认 `macos-26`；变量未设置或不可用会导致 job 失败并在日志中打印环境，不会静默回退到其他版本。
+runner 标签由仓库变量 `IOS_RUNNER` 控制，默认 `macos-15`（Xcode 16.x / Swift 6）；变量未设置或不可用会导致 job 失败并在日志中打印环境，不会静默回退到其他版本。
 
 ## 交付与安装
 
