@@ -177,7 +177,7 @@ final class PlayerService {
         audioQualityLabel = nil
         isLosslessFallback = false
         currentArtwork = nil
-        onTrackChanged?(nil)
+        onTrackChanged(nil)
         persistState()
         updateNowPlaying()
     }
@@ -248,9 +248,9 @@ final class PlayerService {
         audioQualityLabel = nil
         isLosslessFallback = false
         currentArtwork = nil
-        onTrackChanged?(track)
+        onTrackChanged(track)
         if recordStart {
-            onTrackStarted?(track)
+            onTrackStarted(track)
         }
         loadArtwork(for: track)
 

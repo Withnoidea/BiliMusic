@@ -99,7 +99,7 @@ struct NowPlayingView: View {
 
     private func lyricsPanel(_ track: Track) -> some View {
         LyricsView()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, minHeight: 110)
+            .frame(maxWidth: .infinity, minHeight: 110, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
