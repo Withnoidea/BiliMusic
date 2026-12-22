@@ -41,6 +41,25 @@ enum DownloadLogic {
         }
     }
 
+    /// Only jobs without a live background task are marked failed. Jobs that still
+    /// exist in the background URLSession keep their state so their events can arrive.
+    static func reconciledJobs(_ jobs: [DownloadJob], liveJobIDs: Set<String>) -> [DownloadJob] {
+        jobs.map { job in
+            guard job.isActive, !liveJobIDs.contains(job.id) else { return job }
+            var updated = job
+            updated.state = .failed
+            updated.percent = nil
+            updated.error = "上次下载已中断，点击重试"
+            return updated
+        }
+    }
+
+    static func backgroundSessionIdentifier(bundleIdentifier: String?) -> String {
+        let trimmed = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let base = trimmed.isEmpty ? "com.example.bilimusic" : trimmed
+        return "\(base).downloads"
+    }
+
     static func friendlyMessage(for error: Error) -> String {
         if let bili = error as? BiliError {
             switch bili {
@@ -197,7 +216,9 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
 @MainActor
 @Observable
 final class DownloadService {
-    static let sessionIdentifier = "com.example.bilimusic.downloads"
+    static var sessionIdentifier: String {
+        DownloadLogic.backgroundSessionIdentifier(bundleIdentifier: Bundle.main.bundleIdentifier)
+    }
 
     private(set) var jobs: [DownloadJob] = []
     private(set) var downloads: [DownloadedTrack] = []
@@ -206,10 +227,12 @@ final class DownloadService {
     @ObservationIgnored private let jobsStore: JSONStateStore<[DownloadJob]>
     @ObservationIgnored private let indexStore: JSONStateStore<[DownloadedTrack]>
     @ObservationIgnored private let delegate: DownloadSessionDelegate
-    @ObservationIgnored private let session: URLSession
+    @ObservationIgnored private var session: URLSession?
     @ObservationIgnored private var activeJobIDs: Set<String> = []
     @ObservationIgnored private var activeTasks: [String: URLSessionDownloadTask] = [:]
     @ObservationIgnored private var taskToJob: [Int: String] = [:]
+    @ObservationIgnored private var didPrepare = false
+    @ObservationIgnored private var didReconcile = false
 
     @ObservationIgnored var settingsProvider: () -> AudioQuality = { .high }
 
@@ -220,6 +243,38 @@ final class DownloadService {
 
         let delegate = DownloadSessionDelegate()
         self.delegate = delegate
+        // Set the event handler before any URLSession exists so early delegate callbacks
+        // (including background completion handlers) can never be dropped.
+        delegate.onEvent = { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handle(event: event)
+            }
+        }
+
+        // Do not create the background URLSession synchronously in App.init: doing so can
+        // throw an Objective-C exception if a re-signed app changes its bundle identifier.
+        self.jobs = jobsStore.load()
+        self.downloads = indexStore.load()
+        DiagnosticsLog.shared.info("下载服务已初始化，待对账任务数 \(self.jobs.filter(\.isActive).count)")
+    }
+
+    /// Creates the background session lazily and reconciles persisted jobs with live tasks.
+    func prepare() {
+        guard !didPrepare else { return }
+        didPrepare = true
+        let session = ensureSession()
+        Task { @MainActor [weak self] in
+            let tasks = await session.getAllTasks()
+            guard let self else { return }
+            self.reconcile(tasks: tasks)
+        }
+    }
+
+    @discardableResult
+    private func ensureSession() -> URLSession {
+        if let session {
+            return session
+        }
         let configuration = URLSessionConfiguration.background(withIdentifier: DownloadService.sessionIdentifier)
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
@@ -228,17 +283,41 @@ final class DownloadService {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         queue.name = "BiliMusic.DownloadDelegate"
-        self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
+        let created = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
+        session = created
+        DiagnosticsLog.shared.info("后台下载会话已创建")
+        return created
+    }
 
-        delegate.onEvent = { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.handle(event: event)
+    private func reconcile(tasks: [URLSessionTask]) {
+        guard !didReconcile else { return }
+        didReconcile = true
+        var liveJobIDs: Set<String> = []
+        for task in tasks {
+            guard let description = task.taskDescription,
+                  let jobID = description.split(separator: "|", maxSplits: 1).first.map(String.init),
+                  !jobID.isEmpty else {
+                continue
+            }
+            guard let index = jobs.firstIndex(where: { $0.id == jobID }) else {
+                task.cancel()
+                continue
+            }
+            liveJobIDs.insert(jobID)
+            activeJobIDs.insert(jobID)
+            taskToJob[task.taskIdentifier] = jobID
+            if let downloadTask = task as? URLSessionDownloadTask {
+                activeTasks[jobID] = downloadTask
+            }
+            if jobs[index].state != .downloading {
+                jobs[index].state = .downloading
+                jobs[index].error = nil
             }
         }
-
-        self.jobs = DownloadLogic.recoveredJobs(jobsStore.load())
-        self.downloads = indexStore.load()
+        jobs = DownloadLogic.reconciledJobs(jobs, liveJobIDs: liveJobIDs)
         persistJobs()
+        DiagnosticsLog.shared.info("下载任务对账完成：活跃 \(liveJobIDs.count)，总计 \(jobs.count)")
+        pump()
     }
 
     // MARK: - Queries
@@ -390,6 +469,7 @@ final class DownloadService {
             for (key, value) in resolved.headers {
                 request.setValue(value, forHTTPHeaderField: key)
             }
+            let session = self.ensureSession()
             let task = session.downloadTask(with: request)
             task.taskDescription = "\(jobID)|\(filename)"
             taskToJob[task.taskIdentifier] = jobID
@@ -415,6 +495,7 @@ final class DownloadService {
     func handleBackgroundEvents(identifier: String, completionHandler: @escaping () -> Void) {
         if identifier == DownloadService.sessionIdentifier {
             delegate.setBackgroundCompletion(completionHandler)
+            prepare()
         } else {
             completionHandler()
         }

@@ -53,6 +53,13 @@ struct RootView: View {
             NowPlayingView()
                 .environment(appModel)
         }
+        .sheet(isPresented: Binding(
+            get: { appModel.showLogin },
+            set: { appModel.showLogin = $0 }
+        )) {
+            QRLoginView()
+                .environment(appModel)
+        }
         .preferredColorScheme(appModel.settings.theme.colorScheme)
     }
 }

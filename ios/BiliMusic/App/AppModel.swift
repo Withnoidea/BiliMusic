@@ -11,12 +11,17 @@ final class AppModel {
     let lyricsService: LyricsService
     let search: SearchViewModel
     let discover: DiscoverViewModel
+    let auth: AuthService
 
     var library: LibraryState
     var settings: AppSettings
     var lyricPreferences: LyricPreferences
     var selectedTab: AppTab = .discover
     var showNowPlaying = false
+    var showLogin = false
+    var showPlaylistImport = false
+    var playlistImportTarget: UUID?
+    var pendingPlaylistReveal: UUID?
     var toastMessage: String?
 
     var lyricResult: LyricResult?
@@ -50,19 +55,32 @@ final class AppModel {
         self.player = PlayerService(client: services.client, downloads: services.downloadService)
         self.search = SearchViewModel(client: services.client)
         self.discover = DiscoverViewModel(client: services.client)
+        self.auth = services.authService
         configurePlayer()
     }
 
     func bootstrap() {
         guard !bootstrapped else { return }
         bootstrapped = true
+        DiagnosticsLog.shared.info(
+            "应用启动：版本 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")，Bundle ID \(Bundle.main.bundleIdentifier ?? "?")"
+        )
         library = libraryStore.load()
         settings = settingsStore.load()
         lyricPreferences = lyricPreferencesStore.load()
+        downloads.prepare()
+        player.prepareAudioSession()
         let playerState = playerStateStore.load()
         if !playerState.queue.isEmpty {
             player.restore(state: playerState)
         }
+        Task { @MainActor [weak self] in
+            await self?.auth.refreshStatus()
+        }
+    }
+
+    func openLogin() {
+        showLogin = true
     }
 
     private func configurePlayer() {
@@ -152,6 +170,52 @@ final class AppModel {
     func moveTracks(inPlaylist id: UUID, fromOffsets: IndexSet, toOffset: Int) {
         library.reorderPlaylist(id: id, fromOffsets: fromOffsets, toOffset: toOffset)
         persistLibrary()
+    }
+
+    // MARK: - Playlist import
+
+    func openPlaylistImport(targetPlaylist: UUID? = nil) {
+        playlistImportTarget = targetPlaylist
+        showPlaylistImport = true
+    }
+
+    /// Creates the destination playlist for an import in a single persisted write.
+    @discardableResult
+    func importCreatePlaylist(_ external: ExternalPlaylist) -> UUID {
+        let name = external.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let playlist = library.createPlaylist(
+            name: name.isEmpty ? "导入的歌单" : name,
+            detail: "从\(external.source.title)导入",
+            coverURL: external.coverURL
+        )
+        persistLibrary()
+        return playlist.id
+    }
+
+    /// Appends a batch of imported tracks, skipping ids already in the playlist.
+    @discardableResult
+    func importAppendTracks(_ tracks: [Track], toPlaylist id: UUID) -> Int {
+        let added = library.importTracks(tracks, toPlaylist: id)
+        if added > 0 {
+            persistLibrary()
+        }
+        return added
+    }
+
+    @discardableResult
+    func importReplaceTrack(inPlaylist id: UUID, oldID: String, with track: Track) -> Bool {
+        let replaced = library.replaceTrack(inPlaylist: id, oldID: oldID, with: track)
+        if replaced {
+            persistLibrary()
+        }
+        return replaced
+    }
+
+    func showPlaylist(_ id: UUID) {
+        playlistImportTarget = nil
+        showPlaylistImport = false
+        pendingPlaylistReveal = id
+        selectedTab = .library
     }
 
     // MARK: - Downloads

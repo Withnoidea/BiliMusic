@@ -106,6 +106,7 @@ struct BiliSearchUser: Decodable, Sendable {
 
 struct BiliOwner: Decodable, Sendable {
     let name: String?
+    let face: String?
 }
 
 struct BiliStat: Decodable, Sendable {
@@ -214,4 +215,70 @@ struct BiliDash: Decodable, Sendable {
 
 struct BiliPlayURLData: Decodable, Sendable {
     let dash: BiliDash?
+}
+
+struct BiliRecommendData: Decodable, Sendable {
+    let item: [BiliRecommendVideo]?
+}
+
+struct BiliRecommendVideo: Decodable, Sendable {
+    let bvid: String?
+    let id: FlexibleString?
+    let cid: FlexibleString?
+    let goto: String?
+    let title: String?
+    let desc: String?
+    let tid: FlexibleString?
+    let tname: String?
+    let tag: String?
+    let pic: String?
+    let owner: BiliOwner?
+    let stat: BiliStat?
+    let duration: FlexibleString?
+}
+
+struct BiliQrGenerateData: Decodable, Sendable {
+    let url: String?
+    let qrcodeKey: String?
+}
+
+struct BiliQrPollEnvelope: Decodable, Sendable {
+    let code: Int?
+    let message: String?
+    let data: BiliQrPollData?
+}
+
+struct BiliQrPollData: Decodable, Sendable {
+    let code: Int?
+    let message: String?
+    let url: String?
+}
+
+struct QRCodeLoginInfo: Sendable, Equatable {
+    let url: String
+    let key: String
+}
+
+enum QRCodePollStatus: Sendable, Equatable {
+    case waiting
+    case scanned
+    case expired
+    case confirmed
+    case failed
+}
+
+struct QRCodePollOutcome: Sendable, Equatable {
+    let status: QRCodePollStatus
+    let message: String
+    let loginURL: String?
+    let setCookieHeaders: [String]
+}
+
+struct BiliLoginStatus: Sendable, Equatable {
+    let isLoggedIn: Bool
+    let uid: String?
+    let uname: String?
+    let face: String?
+
+    static let loggedOut = BiliLoginStatus(isLoggedIn: false, uid: nil, uname: nil, face: nil)
 }

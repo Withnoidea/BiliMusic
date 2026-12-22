@@ -5,7 +5,7 @@ import Observation
 @Observable
 final class SearchViewModel {
     var query: String = ""
-    var kind: SearchKind = .videos
+    var kind: SearchKind = .music
     private(set) var videos: [Track] = []
     private(set) var users: [UserSummary] = []
     private(set) var isLoading = false
@@ -68,7 +68,7 @@ final class SearchViewModel {
     }
 
     func loadMoreVideosIfNeeded(currentID: String) {
-        guard kind == .videos, videos.last?.id == currentID else { return }
+        guard kind != .users, videos.last?.id == currentID else { return }
         loadMore()
     }
 
@@ -128,6 +128,27 @@ final class SearchViewModel {
     private func load(keyword: String, kind: SearchKind, page: Int, generation: Int, replace: Bool) async {
         do {
             switch kind {
+            case .music:
+                let result = try await client.searchVideos(
+                    keyword: keyword,
+                    page: page,
+                    pageSize: 20,
+                    tids: 3,
+                    order: "totalrank",
+                    duration: 1
+                )
+                guard generation == self.generation, kind == self.kind else { return }
+                let mapped = result.items.compactMap(TrackMapper.searchVideo)
+                if replace {
+                    videos = mapped
+                } else {
+                    let existing = Set(videos.map(\.id))
+                    videos.append(contentsOf: mapped.filter { !existing.contains($0.id) })
+                }
+                totalResults = result.totalResults
+                currentPage = result.page
+                totalPages = result.totalPages
+                hasMore = currentPage < totalPages
             case .videos:
                 let result = try await client.searchVideos(keyword: keyword, page: page, pageSize: 20)
                 guard generation == self.generation, kind == self.kind else { return }

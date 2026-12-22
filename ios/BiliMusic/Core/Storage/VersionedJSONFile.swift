@@ -22,6 +22,11 @@ enum AppPaths {
         caches.appendingPathComponent("discover-cache.v1.json")
     }
 
+    static var diagnosticsLogFile: URL {
+        applicationSupport.appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent("diagnostics.log")
+    }
+
     private static func base(_ directory: FileManager.SearchPathDirectory) -> URL {
         FileManager.default.urls(for: directory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)

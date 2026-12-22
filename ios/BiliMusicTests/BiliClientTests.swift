@@ -75,15 +75,55 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private final class StubCookieStore: CookieStoring, @unchecked Sendable {
+    var cookies: [AuthCookie]
+
+    init(cookies: [AuthCookie] = []) {
+        self.cookies = cookies
+    }
+
+    func load() -> [AuthCookie] { cookies }
+
+    @discardableResult
+    func save(_ cookies: [AuthCookie]) -> Bool {
+        self.cookies = cookies
+        return true
+    }
+
+    func clear() {
+        cookies = []
+    }
+
+    func cookieHeader(for host: String) -> String? {
+        AuthCookieLogic.cookieHeader(from: cookies, host: host)
+    }
+}
+
 final class BiliClientTests: XCTestCase {
     private let imgKey = "7cd084941338484aae1ad9425b84077c"
     private let subKey = "4932caff0ff746eab6f01bf08b70ac45"
 
-    private func makeClient() -> BiliClient {
+    private func makeClient(cookieStore: CookieStoring = EmptyCookieStore()) -> BiliClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: configuration)
-        return BiliClient(session: session)
+        return BiliClient(session: session, cookieStore: cookieStore)
+    }
+
+    private func authCookie(
+        _ name: String,
+        _ value: String,
+        expiresAt: Date = Date().addingTimeInterval(3600)
+    ) -> AuthCookie {
+        AuthCookie(name: name, value: value, domain: ".bilibili.com", path: "/", expiresAt: expiresAt)
+    }
+
+    private func fullCookieStore() -> StubCookieStore {
+        StubCookieStore(cookies: [
+            authCookie("SESSDATA", "abc"),
+            authCookie("bili_jct", "def"),
+            authCookie("DedeUserID", "42")
+        ])
     }
 
     private func path(of request: URLRequest) -> String {
@@ -479,6 +519,18 @@ final class BiliClientTests: XCTestCase {
 
     func testResolveAudioHighQualitySelectsHighestOrdinaryStream() async throws {
         StubURLProtocol.install { request in
+            if request.url?.path == "/x/web-interface/view" {
+                return StubURLProtocol.Response(json: [
+                    "code": 0,
+                    "data": [
+                        "bvid": "BV1xx411c7mD",
+                        "aid": 123,
+                        "cid": 456,
+                        "title": "晴天",
+                        "duration": 269
+                    ]
+                ])
+            }
             XCTAssertEqual(request.url?.path, "/x/player/playurl")
             return StubURLProtocol.Response(json: self.dashPayload())
         }
@@ -492,7 +544,10 @@ final class BiliClientTests: XCTestCase {
         XCTAssertEqual(resolved.headers["Referer"], "https://www.bilibili.com")
         XCTAssertNotNil(resolved.headers["User-Agent"])
 
-        let request = try XCTUnwrap(StubURLProtocol.requests().first)
+        let requests = StubURLProtocol.requests()
+        XCTAssertEqual(requests.map { path(of: $0) }, ["/x/web-interface/view", "/x/player/playurl"])
+        XCTAssertEqual(queryItems(of: requests[0])["bvid"], "BV1xx411c7mD")
+        let request = try XCTUnwrap(requests.last)
         XCTAssertEqual(queryItems(of: request), [
             "bvid": "BV1xx411c7mD",
             "cid": "456",
@@ -560,6 +615,9 @@ final class BiliClientTests: XCTestCase {
 
     func testResolveAudioFallsBackToAidWhenBVIDQueryFails() async throws {
         StubURLProtocol.install { request in
+            if request.url?.path == "/x/web-interface/view" {
+                return StubURLProtocol.Response(status: 404, body: Data())
+            }
             if request.url?.path == "/x/player/playurl" {
                 let items = self.queryItems(of: request)
                 if items["bvid"] != nil {
@@ -575,7 +633,7 @@ final class BiliClientTests: XCTestCase {
         let resolved = try await client.resolveAudio(track: videoTrack(), quality: .high)
         XCTAssertEqual(resolved.qualityLabel, "AAC · 192 kbps")
         let paths = StubURLProtocol.requests().map { path(of: $0) }
-        XCTAssertEqual(paths, ["/x/player/playurl", "/x/player/playurl"])
+        XCTAssertEqual(paths, ["/x/web-interface/view", "/x/player/playurl", "/x/player/playurl"])
     }
 
     func testResolveAudioThrowsWhenNoAudioStream() async {
@@ -603,5 +661,251 @@ final class BiliClientTests: XCTestCase {
         await assertBiliError(.noAudioStream) {
             _ = try await self.makeClient().resolveAudio(track: track, quality: .high)
         }
+    }
+
+    func testResolveAudioUsesAuthoritativeCIDFromView() async throws {
+        StubURLProtocol.install { request in
+            if request.url?.path == "/x/web-interface/view" {
+                return StubURLProtocol.Response(json: [
+                    "code": 0,
+                    "data": ["bvid": "BV1xx411c7mD", "aid": 123, "cid": 999, "duration": 269]
+                ])
+            }
+            if request.url?.path == "/x/player/playurl" {
+                XCTAssertEqual(self.queryItems(of: request)["cid"], "999")
+                return StubURLProtocol.Response(json: self.dashPayload())
+            }
+            return StubURLProtocol.Response(status: 404, body: Data())
+        }
+        let client = makeClient()
+        let resolved = try await client.resolveAudio(track: videoTrack(cid: "456"), quality: .high)
+        XCTAssertEqual(resolved.url.absoluteString, "https://cdn.example.com/high.m4s")
+        XCTAssertEqual(StubURLProtocol.requests().map { path(of: $0) }, ["/x/web-interface/view", "/x/player/playurl"])
+    }
+
+    func testResolveAudioCandidatesOrdersAACFallbacksThenLossless() async throws {
+        StubURLProtocol.install { request in
+            if request.url?.path == "/x/web-interface/view" {
+                return StubURLProtocol.Response(json: [
+                    "code": 0,
+                    "data": ["bvid": "BV1xx411c7mD", "aid": 123, "cid": 456, "duration": 269]
+                ])
+            }
+            return StubURLProtocol.Response(json: self.dashPayload())
+        }
+        let client = makeClient()
+        let highCandidates = try await client.resolveAudioCandidates(track: videoTrack(), quality: .high)
+        XCTAssertEqual(highCandidates.map(\.url.absoluteString), [
+            "https://cdn.example.com/high.m4s",
+            "https://cdn.example.com/low.m4s",
+            "https://cdn.example.com/hifi.flac"
+        ])
+        XCTAssertEqual(highCandidates.map(\.qualityLabel), [
+            "AAC · 192 kbps",
+            "AAC · 67 kbps",
+            "FLAC · 900 kbps"
+        ])
+
+        let losslessCandidates = try await client.resolveAudioCandidates(track: videoTrack(), quality: .lossless)
+        XCTAssertEqual(losslessCandidates.map(\.url.absoluteString), [
+            "https://cdn.example.com/hifi.flac",
+            "https://cdn.example.com/high.m4s",
+            "https://cdn.example.com/low.m4s"
+        ])
+        XCTAssertFalse(losslessCandidates[0].isLosslessFallback)
+    }
+
+    // MARK: - Login and cookies
+
+    func testCookieOnlySentToAPIDomain() async throws {
+        StubURLProtocol.install { request in
+            switch request.url?.path {
+            case "/x/web-interface/nav":
+                return StubURLProtocol.Response(json: [
+                    "code": 0,
+                    "message": "0",
+                    "data": [
+                        "isLogin": true,
+                        "mid": 42,
+                        "uname": "测试用户",
+                        "face": "//i0.hdslb.com/face.jpg"
+                    ]
+                ])
+            case "/x/passport-login/web/qrcode/generate":
+                return StubURLProtocol.Response(json: [
+                    "code": 0,
+                    "data": ["url": "https://account.bilibili.com/h5/auth?qrcode_key=k1", "qrcode_key": "k1"]
+                ])
+            default:
+                return StubURLProtocol.Response(json: ["code": 0, "data": ["list": []]])
+            }
+        }
+        let client = makeClient(cookieStore: fullCookieStore())
+        let status = try await client.fetchLoginStatus()
+        XCTAssertTrue(status.isLoggedIn)
+        XCTAssertEqual(status.uid, "42")
+        XCTAssertEqual(status.uname, "测试用户")
+        XCTAssertEqual(status.face, "https://i0.hdslb.com/face.jpg")
+
+        let info = try await client.generateQrCode()
+        XCTAssertEqual(info.key, "k1")
+
+        let requests = StubURLProtocol.requests()
+        let navRequest = try XCTUnwrap(requests.first { $0.url?.path == "/x/web-interface/nav" })
+        XCTAssertEqual(navRequest.url?.host, "api.bilibili.com")
+        XCTAssertEqual(navRequest.value(forHTTPHeaderField: "Cookie"), "DedeUserID=42; SESSDATA=abc; bili_jct=def")
+
+        let qrRequest = try XCTUnwrap(requests.first { $0.url?.path == "/x/passport-login/web/qrcode/generate" })
+        XCTAssertEqual(qrRequest.url?.host, "passport.bilibili.com")
+        XCTAssertNil(qrRequest.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertEqual(qrRequest.value(forHTTPHeaderField: "Referer"), "https://passport.bilibili.com/login")
+    }
+
+    func testFetchLoginStatusReturnsLoggedOutWithoutCookies() async throws {
+        StubURLProtocol.install { _ in
+            XCTFail("No request should be sent without stored cookies")
+            return StubURLProtocol.Response(json: ["code": 0])
+        }
+        let status = try await makeClient().fetchLoginStatus()
+        XCTAssertEqual(status, .loggedOut)
+        XCTAssertTrue(StubURLProtocol.requests().isEmpty)
+    }
+
+    func testFetchLoginStatusTreatsNavMinus101AndIsLoginFalseAsLoggedOut() async throws {
+        StubURLProtocol.install { _ in
+            StubURLProtocol.Response(json: ["code": -101, "message": "账号未登录", "data": NSNull()])
+        }
+        let notLoggedIn = try await makeClient(cookieStore: fullCookieStore()).fetchLoginStatus()
+        XCTAssertEqual(notLoggedIn, .loggedOut)
+
+        StubURLProtocol.install { _ in
+            StubURLProtocol.Response(json: [
+                "code": 0,
+                "message": "0",
+                "data": ["isLogin": false, "mid": 0, "uname": ""]
+            ])
+        }
+        let falseLogin = try await makeClient(cookieStore: fullCookieStore()).fetchLoginStatus()
+        XCTAssertEqual(falseLogin, .loggedOut)
+    }
+
+    func testPollQrCodeMapsStatusesAndCapturesCookies() async throws {
+        let cases: [(Int, QRCodePollStatus, Bool)] = [
+            (86101, .waiting, false),
+            (86090, .scanned, false),
+            (86038, .expired, false),
+            (0, .confirmed, true)
+        ]
+        for (innerCode, expectedStatus, confirmed) in cases {
+            StubURLProtocol.install { request in
+                XCTAssertEqual(request.url?.host, "passport.bilibili.com")
+                XCTAssertEqual(request.url?.path, "/x/passport-login/web/qrcode/poll")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://passport.bilibili.com/login")
+                var data: [String: Any] = ["code": innerCode, "message": "msg"]
+                if confirmed {
+                    data["url"] = "https://passport.biligame.com/crossDomain?DedeUserID=42&SESSDATA=abc&bili_jct=def"
+                }
+                let json: [String: Any] = ["code": 0, "message": "0", "data": data]
+                var headers = ["Content-Type": "application/json"]
+                if confirmed {
+                    headers["Set-Cookie"] = "SESSDATA=abc; Path=/; Domain=.bilibili.com; Max-Age=15552000"
+                }
+                return StubURLProtocol.Response(body: TestJSON.data(json), headers: headers)
+            }
+            let outcome = try await makeClient().pollQrCode(qrcodeKey: "key1")
+            XCTAssertEqual(outcome.status, expectedStatus)
+            let request = try XCTUnwrap(StubURLProtocol.requests().first)
+            XCTAssertEqual(queryItems(of: request)["qrcode_key"], "key1")
+            if confirmed {
+                XCTAssertEqual(
+                    outcome.loginURL,
+                    "https://passport.biligame.com/crossDomain?DedeUserID=42&SESSDATA=abc&bili_jct=def"
+                )
+                XCTAssertEqual(outcome.setCookieHeaders, ["SESSDATA=abc; Path=/; Domain=.bilibili.com; Max-Age=15552000"])
+            } else {
+                XCTAssertTrue(outcome.setCookieHeaders.isEmpty)
+            }
+        }
+    }
+
+    // MARK: - Recommendations and music search
+
+    func testFetchRecommendVideosSendsParamsAndMapsTrack() async throws {
+        StubURLProtocol.install { request in
+            XCTAssertEqual(request.url?.path, "/x/web-interface/index/top/rcmd")
+            return StubURLProtocol.Response(json: [
+                "code": 0,
+                "data": [
+                    "item": [
+                        [
+                            "bvid": "BV1xx411c7mD",
+                            "id": 12345,
+                            "cid": 67890,
+                            "goto": "av",
+                            "title": "周杰伦《晴天》官方MV",
+                            "desc": "音乐",
+                            "tid": 3,
+                            "tname": "音乐",
+                            "tag": "周杰伦 晴天 MV",
+                            "pic": "//i0.hdslb.com/cover.jpg",
+                            "owner": ["name": "杰威尔音乐", "face": "//i0.hdslb.com/face.jpg"],
+                            "stat": ["view": "123.4万"],
+                            "duration": 269
+                        ]
+                    ]
+                ]
+            ])
+        }
+        let client = makeClient()
+        let videos = try await client.fetchRecommendVideos(seed: 3, ps: 30)
+        XCTAssertEqual(videos.count, 1)
+        let request = try XCTUnwrap(StubURLProtocol.requests().first)
+        XCTAssertEqual(queryItems(of: request), [
+            "ps": "30",
+            "fresh_type": "3",
+            "fresh_idx": "3",
+            "fresh_idx_1h": "3",
+            "feed_version": "V8"
+        ])
+
+        let track = try XCTUnwrap(TrackMapper.recommend(videos[0]))
+        XCTAssertEqual(track.id, "BV1xx411c7mD")
+        XCTAssertEqual(track.title, "周杰伦《晴天》官方MV")
+        XCTAssertEqual(track.artist, "杰威尔音乐")
+        XCTAssertEqual(track.uploaderName, "杰威尔音乐")
+        XCTAssertEqual(track.videoTitle, "周杰伦《晴天》官方MV")
+        XCTAssertEqual(track.bvid, "BV1xx411c7mD")
+        XCTAssertEqual(track.aid, "12345")
+        XCTAssertEqual(track.cid, "67890")
+        XCTAssertEqual(track.source, "recommend")
+        XCTAssertEqual(track.coverURL, "https://i0.hdslb.com/cover.jpg")
+        XCTAssertEqual(track.playCount, 1_234_000)
+        XCTAssertEqual(track.duration, 269, accuracy: 0.001)
+        XCTAssertTrue(MusicFeedFilter.isEligibleVideo(videos[0]))
+    }
+
+    func testSearchVideosSendsMusicFiltersWhenProvided() async throws {
+        StubURLProtocol.install { request in
+            if request.url?.path == "/x/web-interface/nav" {
+                return self.navResponse()
+            }
+            XCTAssertEqual(request.url?.path, "/x/web-interface/wbi/search/type")
+            return StubURLProtocol.Response(json: self.searchPayload(result: []))
+        }
+        let client = makeClient()
+        _ = try await client.searchVideos(
+            keyword: "晴天",
+            page: 1,
+            pageSize: 20,
+            tids: 3,
+            order: "totalrank",
+            duration: 1
+        )
+        let request = try XCTUnwrap(StubURLProtocol.requests().last)
+        let items = queryItems(of: request)
+        XCTAssertEqual(items["search_type"], "video")
+        XCTAssertEqual(items["tids"], "3")
+        XCTAssertEqual(items["order"], "totalrank")
+        XCTAssertEqual(items["duration"], "1")
     }
 }

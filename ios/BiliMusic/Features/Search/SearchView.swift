@@ -47,7 +47,7 @@ struct SearchView: View {
                 EmptyStateView(
                     icon: "magnifyingglass",
                     title: "搜索音乐",
-                    message: "输入关键词，搜索 B 站视频或 UP 主。"
+                    message: "输入关键词，搜索 B 站歌曲、视频或 UP 主。"
                 )
             } else if vm.isLoading && vm.videos.isEmpty && vm.users.isEmpty {
                 LoadingStateView(message: "正在搜索…")
@@ -63,7 +63,7 @@ struct SearchView: View {
     private func resultsList(_ vm: SearchViewModel) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if vm.kind == .videos {
+                if vm.kind != .users {
                     if vm.videos.isEmpty {
                         EmptyStateView(
                             icon: "music.note",
@@ -74,7 +74,7 @@ struct SearchView: View {
                         ForEach(Array(vm.videos.enumerated()), id: \.element.id) { index, track in
                             TrackRow(
                                 track: track,
-                                subtitle: track.playCount.map { "播放 \(Formatters.compactCount($0))" },
+                                subtitle: videoSubtitle(track),
                                 onPlay: { appModel.play(track: track, in: vm.videos) }
                             )
                             .onAppear {
@@ -109,7 +109,7 @@ struct SearchView: View {
                     ProgressView()
                         .padding(.vertical, 16)
                 } else if let error = vm.errorMessage,
-                          !(vm.kind == .videos ? vm.videos.isEmpty : vm.users.isEmpty) {
+                          !(vm.kind != .users ? vm.videos.isEmpty : vm.users.isEmpty) {
                     Button("加载更多失败，点击重试") {
                         vm.loadMore()
                     }
@@ -123,6 +123,23 @@ struct SearchView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, appModel.player.currentTrack != nil ? 102 : 24)
         }
+    }
+
+    private func videoSubtitle(_ track: Track) -> String? {
+        var parts: [String] = []
+        let uploader = (track.uploaderName ?? track.artist).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !uploader.isEmpty, uploader != "未知歌手" {
+            parts.append(uploader)
+        }
+        if let bvid = track.bvid?.trimmingCharacters(in: .whitespacesAndNewlines), !bvid.isEmpty {
+            parts.append(bvid)
+        } else if let aid = track.aid?.trimmingCharacters(in: .whitespacesAndNewlines), !aid.isEmpty {
+            parts.append("av\(aid)")
+        }
+        if let playCount = track.playCount, playCount > 0 {
+            parts.append("播放 \(Formatters.compactCount(playCount))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

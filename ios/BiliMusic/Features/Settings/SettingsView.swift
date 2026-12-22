@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var appModel
     @State private var showClearCacheConfirm = false
+    @State private var showDiagnostics = false
+    @State private var showLogoutConfirm = false
 
     private var appVersion: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
@@ -15,6 +17,51 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: 12) {
+                        if appModel.auth.isLoggedIn {
+                            RemoteCover(urlString: appModel.auth.avatarURL, size: 46, cornerRadius: 23)
+                        } else {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.system(size: 42))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(appModel.auth.statusTitle)
+                                .font(.body.weight(.medium))
+                            if appModel.auth.isLoggedIn, let uid = appModel.auth.uid, !uid.isEmpty {
+                                Text("UID \(uid)")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                            } else {
+                                Text("扫码登录 B 站账号")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        if appModel.auth.isLoggedIn {
+                            Button("退出登录", role: .destructive) {
+                                showLogoutConfirm = true
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("settingsLogoutButton")
+                        } else {
+                            Button("扫码登录") {
+                                appModel.openLogin()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Theme.accent)
+                            .accessibilityIdentifier("settingsLoginButton")
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("账号")
+                } footer: {
+                    Text("登录凭据仅保存在本机钥匙串，只随 B 站 API 请求发送，不会发送给音频 CDN 或第三方接口。")
+                }
+
                 Section {
                     Picker("播放音质", selection: Binding(
                         get: { appModel.settings.playQuality },
@@ -127,6 +174,13 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button {
+                        showDiagnostics = true
+                    } label: {
+                        Label("诊断信息", systemImage: "doc.text.magnifyingglass")
+                    }
+                    .accessibilityIdentifier("settingsDiagnostics")
+
                     LabeledContent("版本", value: appVersion)
                     LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "com.example.bilimusic")
                     Link(destination: URL(string: "https://github.com/Withnoidea/BiliMusic")!) {
@@ -146,6 +200,18 @@ struct SettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("将清除榜单缓存、封面缓存与歌词缓存，不影响已下载的歌曲与本地数据。")
+            }
+            .confirmationDialog("确定退出当前 B 站账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                Button("退出登录", role: .destructive) {
+                    appModel.auth.logout()
+                    appModel.showToast("已退出登录")
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("退出后将清除本机钥匙串中的 B 站登录凭据。")
+            }
+            .sheet(isPresented: $showDiagnostics) {
+                DiagnosticsView()
             }
         }
     }

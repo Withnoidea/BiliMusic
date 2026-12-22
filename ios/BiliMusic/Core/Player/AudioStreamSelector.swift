@@ -19,9 +19,41 @@ struct SelectedAudio: Sendable, Equatable {
 
 enum AudioStreamSelector {
     static func select(streams: [AudioStream], quality: AudioQuality) throws -> SelectedAudio {
-        guard !streams.isEmpty else {
+        guard let picked = selectedStream(streams: streams, quality: quality) else {
             throw BiliError.noAudioStream
         }
+        return selectedAudio(for: picked, quality: quality)
+    }
+
+    /// Returns the primary choice followed by AAC alternatives, then other ordinary
+    /// streams and finally lossless streams. Used when the first stream fails to load.
+    static func orderedCandidates(streams: [AudioStream], quality: AudioQuality) throws -> [SelectedAudio] {
+        guard let primary = selectedStream(streams: streams, quality: quality) else {
+            throw BiliError.noAudioStream
+        }
+        var remaining = streams
+        if let index = remaining.firstIndex(of: primary) {
+            remaining.remove(at: index)
+        }
+        let byBandwidth: (AudioStream, AudioStream) -> Bool = { left, right in
+            if left.bandwidth != right.bandwidth {
+                return left.bandwidth > right.bandwidth
+            }
+            return left.id < right.id
+        }
+        let aac = remaining.filter { isAAC($0) && !isLossless($0) }.sorted(by: byBandwidth)
+        let otherOrdinary = remaining.filter { !isAAC($0) && !isLossless($0) }.sorted(by: byBandwidth)
+        let lossless = remaining.filter(isLossless).sorted(by: byBandwidth)
+        return ([primary] + aac + otherOrdinary + lossless).map { selectedAudio(for: $0, quality: quality) }
+    }
+
+    static func isAAC(_ stream: AudioStream) -> Bool {
+        let combined = (stream.mimeType + " " + stream.codecs).lowercased()
+        return combined.contains("mp4a")
+    }
+
+    private static func selectedStream(streams: [AudioStream], quality: AudioQuality) -> AudioStream? {
+        guard !streams.isEmpty else { return nil }
         let lossless = streams.filter(isLossless)
         let ordinary = streams.filter { !isLossless($0) }
         let pool: [AudioStream]
@@ -33,14 +65,18 @@ enum AudioStreamSelector {
             pool = streams
         }
         let sorted = pool.sorted { left, right in
-            if quality == .standard {
-                return left.bandwidth < right.bandwidth
+            if left.bandwidth != right.bandwidth {
+                if quality == .standard {
+                    return left.bandwidth < right.bandwidth
+                }
+                return left.bandwidth > right.bandwidth
             }
-            return left.bandwidth > right.bandwidth
+            return left.id < right.id
         }
-        guard let picked = sorted.first else {
-            throw BiliError.noAudioStream
-        }
+        return sorted.first
+    }
+
+    private static func selectedAudio(for picked: AudioStream, quality: AudioQuality) -> SelectedAudio {
         let pickedIsLossless = isLossless(picked)
         return SelectedAudio(
             url: picked.baseURL,

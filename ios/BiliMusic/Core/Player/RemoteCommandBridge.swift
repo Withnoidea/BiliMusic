@@ -12,25 +12,38 @@ final class RemoteCommandBridge: NSObject {
     var onPrevious: (() -> Void)?
     var onSeek: ((Double) -> Void)?
     var onInterruptionBegan: (() -> Void)?
+    var onInterruptionEnded: ((Bool) -> Void)?
     var onRouteLost: (() -> Void)?
 
     private var activated = false
     private var notificationObservers: [NSObjectProtocol] = []
 
-    func activate() {
-        guard !activated else { return }
+    @discardableResult
+    func activate() -> String? {
+        guard !activated else { return nil }
         activated = true
 
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [])
+        var failure: String?
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+        } catch {
+            let message = "音频会话类别设置失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.error(message)
+            failure = message
+        }
         let center = NotificationCenter.default
         notificationObservers.append(
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] notification in
-                let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
                 Task { @MainActor [weak self] in
-                    guard let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                    guard let rawType, let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
                     if type == .began {
                         self?.onInterruptionBegan?()
+                    } else if type == .ended {
+                        let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions ?? 0)
+                        self?.onInterruptionEnded?(options.contains(.shouldResume))
                     }
                 }
             }
@@ -63,10 +76,23 @@ final class RemoteCommandBridge: NSObject {
         _ = commandCenter.changePlaybackPositionCommand.addTarget(self, action: #selector(handleSeekCommand(_:)))
 
         UIApplication.shared.beginReceivingRemoteControlEvents()
+        DiagnosticsLog.shared.info("音频会话与远程控制已激活")
+        return failure
     }
 
-    func activateSession() {
-        try? AVAudioSession.sharedInstance().setActive(true)
+    @discardableResult
+    func activateSession() -> String? {
+        if !activated {
+            _ = activate()
+        }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            return nil
+        } catch {
+            let message = "音频会话激活失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.error(message)
+            return message
+        }
     }
 
     func updateNowPlaying(

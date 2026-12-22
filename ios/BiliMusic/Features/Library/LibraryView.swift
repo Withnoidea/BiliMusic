@@ -45,9 +45,10 @@ struct LibraryView: View {
     @State private var pendingDeletePlaylist: Playlist?
     @State private var localSearch = ""
     @State private var localSort: LocalTrackSort = .added
+    @State private var navigationPath = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 Picker("资料库", selection: $section) {
                     ForEach(LibrarySection.allCases) { item in
@@ -77,8 +78,19 @@ struct LibraryView: View {
             }
             .background(Theme.groupedBackground.ignoresSafeArea())
             .navigationTitle("资料库")
+            .navigationDestination(for: UUID.self) { playlistID in
+                PlaylistDetailView(playlistID: playlistID)
+            }
             .toolbar {
                 if section == .playlists {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            appModel.openPlaylistImport(targetPlaylist: nil)
+                        } label: {
+                            Label("导入歌单", systemImage: "square.and.arrow.down")
+                        }
+                        .accessibilityIdentifier("importPlaylistButton")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showCreatePlaylist = true
@@ -88,6 +100,21 @@ struct LibraryView: View {
                         .accessibilityIdentifier("createPlaylistButton")
                     }
                 }
+            }
+            .sheet(isPresented: Binding(
+                get: { appModel.showPlaylistImport },
+                set: { if !$0 { appModel.showPlaylistImport = false } }
+            )) {
+                PlaylistImportView(appModel: appModel, targetPlaylistID: appModel.playlistImportTarget)
+                    .environment(appModel)
+            }
+            .onChange(of: appModel.pendingPlaylistReveal) { _, newValue in
+                guard let newValue else { return }
+                section = .playlists
+                var path = NavigationPath()
+                path.append(newValue)
+                navigationPath = path
+                appModel.pendingPlaylistReveal = nil
             }
             .sheet(isPresented: $showCreatePlaylist) {
                 PlaylistEditorSheet(
@@ -187,7 +214,7 @@ struct LibraryView: View {
                 EmptyStateView(
                     icon: "music.note.list",
                     title: "还没有歌单",
-                    message: "点击右上角「+」创建歌单，把喜欢的歌曲整理到一起。",
+                    message: "点击右上角「+」创建歌单，或点击「导入歌单」从网易云 / QQ 音乐链接导入。",
                     actionTitle: "新建歌单",
                     action: { showCreatePlaylist = true }
                 )
@@ -195,9 +222,7 @@ struct LibraryView: View {
             } else {
                 LazyVStack(spacing: 12) {
                     ForEach(playlists) { playlist in
-                        NavigationLink {
-                            PlaylistDetailView(playlistID: playlist.id)
-                        } label: {
+                        NavigationLink(value: playlist.id) {
                             PlaylistCard(playlist: playlist)
                         }
                         .buttonStyle(.plain)
@@ -410,7 +435,7 @@ private struct PlaylistCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RemoteCover(urlString: playlist.tracks.first?.coverURL, size: 60)
+            RemoteCover(urlString: playlist.coverURL ?? playlist.tracks.first?.coverURL, size: 60)
             VStack(alignment: .leading, spacing: 5) {
                 Text(playlist.name)
                     .font(.body.weight(.semibold))
@@ -616,6 +641,11 @@ private struct PlaylistDetailView: View {
                         } label: {
                             Label("添加歌曲", systemImage: "plus.circle")
                         }
+                        Button {
+                            appModel.openPlaylistImport(targetPlaylist: playlistID)
+                        } label: {
+                            Label("导入到本歌单", systemImage: "square.and.arrow.down")
+                        }
                         Button(role: .destructive) {
                             showDeleteConfirm = true
                         } label: {
@@ -679,7 +709,7 @@ private struct PlaylistDetailView: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
-                        RemoteCover(urlString: playlist.tracks.first?.coverURL, size: 72)
+                        RemoteCover(urlString: playlist.coverURL ?? playlist.tracks.first?.coverURL, size: 72)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(playlist.name)
                                 .font(.headline)
@@ -733,7 +763,7 @@ private struct PlaylistDetailView: View {
                     EmptyStateView(
                         icon: "music.note",
                         title: "歌单还是空的",
-                        message: "点击「添加歌曲」从最近播放、我喜欢或已下载的歌曲中选择。"
+                        message: "点击「添加歌曲」从最近播放、我喜欢或已下载的歌曲中选择，也可以在右上角菜单选择「导入到本歌单」。"
                     )
                 } else {
                     ForEach(Array(playlist.tracks.enumerated()), id: \.element.id) { index, track in

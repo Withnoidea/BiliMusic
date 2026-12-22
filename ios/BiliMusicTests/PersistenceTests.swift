@@ -128,6 +128,144 @@ final class LibraryStateTests: XCTestCase {
         XCTAssertEqual(PlayMode.one.next, .shuffle)
         XCTAssertEqual(PlayMode.shuffle.next, .sequence)
     }
+
+    func testCreatePlaylistStoresTrimmedCoverURL() {
+        var state = LibraryState()
+        let withCover = state.createPlaylist(
+            name: "导入的歌单",
+            detail: "从网易云音乐导入",
+            coverURL: "  https://p1.music.126.net/cover.jpg  ",
+            now: fixedDate
+        )
+        XCTAssertEqual(withCover.coverURL, "https://p1.music.126.net/cover.jpg")
+        XCTAssertEqual(withCover.detail, "从网易云音乐导入")
+        XCTAssertEqual(state.playlists.first?.id, withCover.id)
+
+        let blankCover = state.createPlaylist(name: "无封面", detail: "", coverURL: "   ", now: fixedDate)
+        XCTAssertNil(blankCover.coverURL)
+        XCTAssertNil(blankCover.detail)
+    }
+
+    func testImportTracksSkipsExistingAndDuplicatesInBatch() {
+        var state = LibraryState()
+        let playlist = state.createPlaylist(name: "列表", now: fixedDate)
+        XCTAssertTrue(state.addTrack(TestData.track("a"), toPlaylist: playlist.id, now: fixedDate))
+
+        let added = state.importTracks(
+            [
+                TestData.track("a"),
+                TestData.track("b"),
+                TestData.track("b"),
+                TestData.track("c")
+            ],
+            toPlaylist: playlist.id,
+            now: fixedDate.addingTimeInterval(30)
+        )
+        XCTAssertEqual(added, 2)
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(state.playlists.first?.updatedAt, fixedDate.addingTimeInterval(30))
+
+        let again = state.importTracks([TestData.track("a"), TestData.track("b")], toPlaylist: playlist.id, now: fixedDate.addingTimeInterval(60))
+        XCTAssertEqual(again, 0)
+        XCTAssertEqual(state.playlists.first?.updatedAt, fixedDate.addingTimeInterval(30))
+
+        XCTAssertEqual(state.importTracks([TestData.track("x")], toPlaylist: UUID(), now: fixedDate), 0)
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["a", "b", "c"])
+    }
+
+    func testReplaceTrackPreservesPositionAndHandlesDuplicates() {
+        var state = LibraryState()
+        let playlist = state.createPlaylist(name: "列表", now: fixedDate)
+        let a = TestData.track("a")
+        let b = TestData.track("b")
+        let c = TestData.track("c")
+        XCTAssertTrue(state.addTrack(a, toPlaylist: playlist.id, now: fixedDate))
+        XCTAssertTrue(state.addTrack(b, toPlaylist: playlist.id, now: fixedDate))
+        XCTAssertTrue(state.addTrack(c, toPlaylist: playlist.id, now: fixedDate))
+
+        let replacement = TestData.track("b", title: "替换后的 b")
+        XCTAssertTrue(
+            state.replaceTrack(
+                inPlaylist: playlist.id,
+                oldID: "b",
+                with: replacement,
+                now: fixedDate.addingTimeInterval(10)
+            )
+        )
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(state.playlists.first?.tracks[1].title, "替换后的 b")
+        XCTAssertEqual(state.playlists.first?.updatedAt, fixedDate.addingTimeInterval(10))
+
+        let moved = TestData.track("c", title: "新的 c")
+        XCTAssertTrue(state.replaceTrack(inPlaylist: playlist.id, oldID: "a", with: moved, now: fixedDate.addingTimeInterval(20)))
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["c", "b"])
+        XCTAssertEqual(state.playlists.first?.tracks[0].title, "新的 c")
+        XCTAssertEqual(state.playlists.first?.tracks[1].title, "替换后的 b")
+
+        let duplicateOfExisting = TestData.track("b", title: "不应重复")
+        XCTAssertTrue(state.replaceTrack(inPlaylist: playlist.id, oldID: "c", with: duplicateOfExisting, now: fixedDate.addingTimeInterval(30)))
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["b"])
+        XCTAssertEqual(state.playlists.first?.tracks[0].title, "替换后的 b")
+
+        XCTAssertFalse(state.replaceTrack(inPlaylist: playlist.id, oldID: "missing", with: a, now: fixedDate))
+        XCTAssertFalse(state.replaceTrack(inPlaylist: UUID(), oldID: "b", with: a, now: fixedDate))
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["b"])
+    }
+
+    func testTrackDecodesLegacyJSONWithoutNewFields() throws {
+        let legacy = Data("""
+        {
+          "id": "BV1xx411c7mD",
+          "title": "晴天",
+          "artist": "周杰伦",
+          "duration": 269,
+          "isLocal": false
+        }
+        """.utf8)
+        let track = try JSONDecoder().decode(Track.self, from: legacy)
+        XCTAssertEqual(track.id, "BV1xx411c7mD")
+        XCTAssertEqual(track.title, "晴天")
+        XCTAssertEqual(track.artist, "周杰伦")
+        XCTAssertEqual(track.duration, 269, accuracy: 0.001)
+        XCTAssertNil(track.album)
+        XCTAssertNil(track.coverURL)
+        XCTAssertNil(track.bvid)
+        XCTAssertNil(track.aid)
+        XCTAssertNil(track.cid)
+        XCTAssertFalse(track.isLocal)
+        XCTAssertNil(track.localFilename)
+        XCTAssertNil(track.audioFormat)
+        XCTAssertNil(track.audioQualityLabel)
+        XCTAssertNil(track.likedAt)
+        XCTAssertNil(track.playCount)
+        XCTAssertNil(track.source)
+        XCTAssertNil(track.uploaderName)
+        XCTAssertNil(track.videoTitle)
+    }
+
+    func testTrackNewFieldsRoundTrip() throws {
+        let track = Track(
+            id: "BV1xx411c7mD",
+            title: "周杰伦《晴天》官方MV",
+            artist: "杰威尔音乐",
+            album: nil,
+            coverURL: "https://i0.hdslb.com/cover.jpg",
+            duration: 269,
+            bvid: "BV1xx411c7mD",
+            aid: "12345",
+            cid: "67890",
+            playCount: 1_234_000,
+            source: "recommend",
+            uploaderName: "杰威尔音乐",
+            videoTitle: "周杰伦《晴天》官方MV"
+        )
+        let data = try JSONEncoder().encode(track)
+        let decoded = try JSONDecoder().decode(Track.self, from: data)
+        XCTAssertEqual(decoded, track)
+        XCTAssertEqual(decoded.source, "recommend")
+        XCTAssertEqual(decoded.uploaderName, "杰威尔音乐")
+        XCTAssertEqual(decoded.videoTitle, "周杰伦《晴天》官方MV")
+    }
 }
 
 final class VersionedJSONFileTests: XCTestCase {

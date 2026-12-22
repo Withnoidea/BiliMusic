@@ -93,12 +93,13 @@ enum MusicRankingSource: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .hot: return "热门"
         case .original: return "原创"
-        case .latest: return "最新"
+        case .latest: return "最新投稿"
         }
     }
 }
 
 enum DiscoverSection: String, CaseIterable, Identifiable, Sendable {
+    case recommended
     case comprehensive
     case newMusic
     case ranking
@@ -107,6 +108,7 @@ enum DiscoverSection: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
+        case .recommended: return "推荐"
         case .comprehensive: return "综合热歌榜"
         case .newMusic: return "新歌速递"
         case .ranking: return "音乐区排行"
@@ -115,6 +117,7 @@ enum DiscoverSection: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum SearchKind: String, CaseIterable, Identifiable, Sendable {
+    case music
     case videos
     case users
 
@@ -122,7 +125,8 @@ enum SearchKind: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .videos: return "歌曲 / 视频"
+        case .music: return "搜歌曲"
+        case .videos: return "搜视频"
         case .users: return "UP 主"
         }
     }
@@ -151,6 +155,9 @@ struct Track: Codable, Identifiable, Hashable, Sendable {
     var audioQualityLabel: String?
     var likedAt: Date?
     var playCount: Int?
+    var source: String? = nil
+    var uploaderName: String? = nil
+    var videoTitle: String? = nil
 }
 
 struct Playlist: Codable, Identifiable, Hashable, Sendable {
@@ -234,14 +241,19 @@ struct LibraryState: Codable, Sendable {
     }
 
     @discardableResult
-    mutating func createPlaylist(name: String, detail: String = "", now: Date = Date()) -> Playlist {
+    mutating func createPlaylist(
+        name: String,
+        detail: String = "",
+        coverURL: String? = nil,
+        now: Date = Date()
+    ) -> Playlist {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDetail = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         let playlist = Playlist(
             id: UUID(),
             name: trimmedName.isEmpty ? "新建歌单" : trimmedName,
             detail: trimmedDetail.isEmpty ? nil : trimmedDetail,
-            coverURL: nil,
+            coverURL: coverURL?.nilIfEmpty,
             tracks: [],
             createdAt: now,
             updatedAt: now
@@ -275,6 +287,45 @@ struct LibraryState: Codable, Sendable {
         guard let index = playlists.firstIndex(where: { $0.id == id }) else { return false }
         guard !playlists[index].tracks.contains(where: { $0.id == track.id }) else { return false }
         playlists[index].tracks.append(track)
+        playlists[index].updatedAt = now
+        return true
+    }
+
+    /// Appends imported tracks once, skipping any id already present in the playlist.
+    @discardableResult
+    mutating func importTracks(_ tracks: [Track], toPlaylist id: UUID, now: Date = Date()) -> Int {
+        guard let index = playlists.firstIndex(where: { $0.id == id }) else { return 0 }
+        var existing = Set(playlists[index].tracks.map(\.id))
+        var added = 0
+        for track in tracks where !existing.contains(track.id) {
+            playlists[index].tracks.append(track)
+            existing.insert(track.id)
+            added += 1
+        }
+        if added > 0 {
+            playlists[index].updatedAt = now
+        }
+        return added
+    }
+
+    /// Replaces a previously imported match while preserving its position. If the new
+    /// track already exists elsewhere in the playlist, the old entry is simply removed.
+    @discardableResult
+    mutating func replaceTrack(inPlaylist id: UUID, oldID: String, with track: Track, now: Date = Date()) -> Bool {
+        guard let index = playlists.firstIndex(where: { $0.id == id }),
+              let oldIndex = playlists[index].tracks.firstIndex(where: { $0.id == oldID }) else {
+            return false
+        }
+        if oldID == track.id {
+            playlists[index].tracks[oldIndex] = track
+            playlists[index].updatedAt = now
+            return true
+        }
+        playlists[index].tracks.remove(at: oldIndex)
+        if !playlists[index].tracks.contains(where: { $0.id == track.id }) {
+            let insertion = min(oldIndex, playlists[index].tracks.count)
+            playlists[index].tracks.insert(track, at: insertion)
+        }
         playlists[index].updatedAt = now
         return true
     }

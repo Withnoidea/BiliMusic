@@ -16,8 +16,9 @@ protocol PlaybackEngine: AnyObject {
     func stop()
 }
 
-/// AVPlayer engine. Resource headers are injected with AVURLAsset's header option.
-/// If a device shows 403 responses from the CDN, replace this engine with a local loopback proxy.
+/// AVPlayer engine that routes remote CDN requests through `MediaResourceLoader`:
+/// AVPlayer sees a custom scheme, while the loader sends Referer/User-Agent headers
+/// with ordinary URLSession range requests. No private AVURLAsset options are used.
 @MainActor
 final class AVPlayerEngine: NSObject, PlaybackEngine {
     var onReady: (() -> Void)?
@@ -30,6 +31,8 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     private var statusObservation: NSKeyValueObservation?
     private var itemObservers: [NSObjectProtocol] = []
     private var currentItem: AVPlayerItem?
+    private var mediaLoader: MediaResourceLoader?
+    private var loadGeneration = 0
     private var pendingStart: Double = 0
     private var pendingPlay = false
     private var startApplied = false
@@ -58,12 +61,27 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     }
 
     func load(url: URL, headers: [String: String], startAt: Double) {
-        removeObservers()
+        let generation = prepareForNewItem()
         player.pause()
         player.replaceCurrentItem(with: nil)
 
-        let options: [String: Any] = headers.isEmpty ? [:] : ["AVURLAssetHTTPHeaderFieldsKey": headers]
-        let asset = AVURLAsset(url: url, options: options)
+        let remoteScheme = url.scheme?.lowercased() ?? ""
+        let isRemote = remoteScheme == "http" || remoteScheme == "https"
+        let asset: AVURLAsset
+        if isRemote, !headers.isEmpty, let loader = MediaResourceLoader(upstreamURL: url, headers: headers) {
+            let proxied = AVURLAsset(url: loader.resourceURL, options: nil)
+            proxied.resourceLoader.setDelegate(loader, queue: loader.queue)
+            mediaLoader = loader
+            asset = proxied
+            DiagnosticsLog.shared.info("播放加载：资源代理，主机 \(url.host ?? "unknown")")
+        } else {
+            if isRemote, !headers.isEmpty {
+                DiagnosticsLog.shared.error("播放加载：CDN 主机不在允许列表，主机 \(url.host ?? "unknown")")
+            }
+            asset = AVURLAsset(url: url, options: nil)
+            DiagnosticsLog.shared.info("播放加载：直连，scheme \(url.scheme ?? "unknown")")
+        }
+
         let item = AVPlayerItem(asset: asset)
         currentItem = item
         pendingStart = startAt.isFinite ? max(0, startAt) : 0
@@ -75,7 +93,7 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         itemObservers.append(
             center.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.handleTrackEnded()
+                    self?.handleTrackEnded(generation: generation)
                 }
             }
         )
@@ -84,15 +102,16 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
                 let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 let message = error?.localizedDescription ?? "音频播放失败"
                 Task { @MainActor [weak self] in
-                    self?.fail(message)
+                    self?.fail(message, generation: generation)
                 }
             }
         )
-        statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
-            let rawValue = item.status.rawValue
-            let message = item.error?.localizedDescription ?? "音频加载失败"
+        statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observedItem, _ in
+            let rawValue = observedItem.status.rawValue
+            let message = AVPlayerEngine.failureMessage(for: observedItem)
+            let token = generation
             Task { @MainActor [weak self] in
-                self?.handleStatus(rawValue: rawValue, message: message)
+                self?.handleStatus(generation: token, rawValue: rawValue, message: message)
             }
         }
         player.replaceCurrentItem(with: item)
@@ -105,7 +124,11 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
             if startApplied {
                 player.play()
             } else {
-                handleStatus(rawValue: item.status.rawValue, message: "音频加载失败")
+                handleStatus(
+                    generation: loadGeneration,
+                    rawValue: item.status.rawValue,
+                    message: AVPlayerEngine.failureMessage(for: item)
+                )
             }
         }
     }
@@ -125,12 +148,16 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
 
     func stop() {
         pendingPlay = false
-        removeObservers()
+        _ = prepareForNewItem()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        startApplied = false
     }
 
-    private func removeObservers() {
+    /// Invalidates all callbacks from the previous item and releases its resource loader.
+    @discardableResult
+    private func prepareForNewItem() -> Int {
+        loadGeneration &+= 1
         statusObservation?.invalidate()
         statusObservation = nil
         for observer in itemObservers {
@@ -138,30 +165,38 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         }
         itemObservers.removeAll()
         currentItem = nil
+        mediaLoader?.invalidate()
+        mediaLoader = nil
+        return loadGeneration
     }
 
-    private func handleStatus(rawValue: Int, message: String) {
+    private func handleStatus(generation: Int, rawValue: Int, message: String) {
+        guard generation == loadGeneration, let item = currentItem else { return }
         guard let status = AVPlayerItem.Status(rawValue: rawValue) else { return }
         if status == .failed {
-            fail(message)
+            fail(message, generation: generation)
             return
         }
         guard status == .readyToPlay, !startApplied, !didFail else { return }
         startApplied = true
+        DiagnosticsLog.shared.info("播放状态：readyToPlay")
         if pendingStart > 0.01 {
             let target = CMTime(seconds: pendingStart, preferredTimescale: 600)
-            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                let ok = finished
+                let token = generation
                 Task { @MainActor [weak self] in
-                    self?.finishReady()
+                    guard ok else { return }
+                    self?.finishReady(generation: token)
                 }
             }
         } else {
-            finishReady()
+            finishReady(generation: generation)
         }
     }
 
-    private func finishReady() {
-        guard !didFail else { return }
+    private func finishReady(generation: Int) {
+        guard generation == loadGeneration, currentItem != nil, !didFail else { return }
         onReady?()
         if pendingPlay {
             player.play()
@@ -173,14 +208,31 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         onTimeUpdate?(max(0, seconds))
     }
 
-    private func fail(_ message: String) {
-        guard !didFail else { return }
+    private func fail(_ message: String, generation: Int) {
+        guard generation == loadGeneration, !didFail else { return }
         didFail = true
         pendingPlay = false
+        DiagnosticsLog.shared.error("播放失败：\(message)")
         onItemFailed?(message)
     }
 
-    private func handleTrackEnded() {
+    private func handleTrackEnded(generation: Int) {
+        guard generation == loadGeneration else { return }
         onItemEnded?()
+    }
+
+    private nonisolated static func failureMessage(for item: AVPlayerItem) -> String {
+        let statusCode = item.errorLog()?.events.last?.errorStatusCode
+        if let error = item.error {
+            let nsError = error as NSError
+            if let statusCode, statusCode != 0 {
+                return "\(nsError.localizedDescription)（HTTP \(statusCode)）"
+            }
+            return nsError.localizedDescription
+        }
+        if let statusCode, statusCode != 0 {
+            return "音频加载失败（HTTP \(statusCode)）"
+        }
+        return "音频加载失败"
     }
 }
