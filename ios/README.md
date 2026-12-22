@@ -123,10 +123,10 @@ CI 成功后下载 artifact `BiliMusic-unsigned-ipa`，其中：
 
 | 检查项 | 状态 | 证据 |
 | --- | --- | --- |
-| 工具脚本 Python 单测（IPA 校验器、模拟器选择、配置一致性） | 本地通过（Windows，Python 3.13） | `python -m unittest discover -s ios/Tests/Tooling -v` |
+| 工具脚本 Python 单测（IPA 校验器、模拟器选择、配置一致性） | 本地通过（Windows，Python 3.13，46 项） | `python -m unittest discover -s ios/Tests/Tooling -v` |
 | 脚本语法（`py_compile`、`bash -n`）、`project.yml` / workflow YAML 解析 | 本地通过（PyYAML） | 命令见提交说明 |
-| Swift 编译、`BiliMusicTests`、`BiliMusicUITests`（模拟器） | **未验证**：Windows 无 Xcode / Swift 工具链，以 CI run 结果为准 | 首次成功 CI 后补充 run 链接 |
-| Release 真机无签名编译与 `BiliMusic-unsigned.ipa` 产出 | **未验证**：以 CI run 结果为准 | 同上 |
+| Swift 编译、`BiliMusicTests`（105 项）、`BiliMusicUITests`（5 项，模拟器 iPhone 16 / iOS 26.2） | CI 通过（2026-12-22，`macos-15-intel`，Xcode 16.4 / 16F6，XcodeGen 2.49.1，Swift 6） | [run 51028364517](https://github.com/Withnoidea/BiliMusic/actions/runs/51028364517)，`** TEST SUCCEEDED **` |
+| Release 真机无签名编译与 `BiliMusic-unsigned.ipa` 产出 | CI 通过：arm64 未签名包 2,367,385 字节，`verify_ipa.py` 校验通过，SHA256 `7b9cb3da9d880352f699cec13f1e72805212631c9107cb8da8070f3510184bde` | 同上 run artifact `BiliMusic-unsigned-ipa`（提交 `5c94600`） |
 | 真机播放 / 锁屏 / 后台 / 中断 / 下载 / 歌词 / 持久化手动验收 | 未进行（无签名设备包，需用户签名安装后验收） | 见下方验收清单 |
 
 真机验收清单（来自 `REQUIREMENTS.md` 第 10 节）：启动与首屏 · 播放/暂停/切歌/拖动 · 断网与恢复 · 后台音频与锁屏控制 · 来电/耳机中断 · 歌词同步与偏移 · 下载完成与失败重试 · 杀进程恢复 · 深色/浅色 · Dynamic Type XXXL · VoiceOver 主要路径 · 覆盖安装后本地数据保留。
