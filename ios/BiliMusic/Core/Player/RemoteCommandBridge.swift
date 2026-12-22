@@ -47,20 +47,20 @@ final class RemoteCommandBridge: NSObject {
             }
         )
 
-        let center = MPRemoteCommandCenter.shared()
-        center.playCommand.isEnabled = true
-        center.pauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.isEnabled = true
-        center.nextTrackCommand.isEnabled = true
-        center.previousTrackCommand.isEnabled = true
-        center.changePlaybackPositionCommand.isEnabled = true
+        let commandCenter = MPRemoteCommandCenter.shared()
+        commandCenter.playCommand.isEnabled = true
+        commandCenter.pauseCommand.isEnabled = true
+        commandCenter.togglePlayPauseCommand.isEnabled = true
+        commandCenter.nextTrackCommand.isEnabled = true
+        commandCenter.previousTrackCommand.isEnabled = true
+        commandCenter.changePlaybackPositionCommand.isEnabled = true
 
-        _ = center.playCommand.addTarget(self, action: #selector(handlePlayCommand(_:)))
-        _ = center.pauseCommand.addTarget(self, action: #selector(handlePauseCommand(_:)))
-        _ = center.togglePlayPauseCommand.addTarget(self, action: #selector(handleToggleCommand(_:)))
-        _ = center.nextTrackCommand.addTarget(self, action: #selector(handleNextCommand(_:)))
-        _ = center.previousTrackCommand.addTarget(self, action: #selector(handlePreviousCommand(_:)))
-        _ = center.changePlaybackPositionCommand.addTarget(self, action: #selector(handleSeekCommand(_:)))
+        _ = commandCenter.playCommand.addTarget(self, action: #selector(handlePlayCommand(_:)))
+        _ = commandCenter.pauseCommand.addTarget(self, action: #selector(handlePauseCommand(_:)))
+        _ = commandCenter.togglePlayPauseCommand.addTarget(self, action: #selector(handleToggleCommand(_:)))
+        _ = commandCenter.nextTrackCommand.addTarget(self, action: #selector(handleNextCommand(_:)))
+        _ = commandCenter.previousTrackCommand.addTarget(self, action: #selector(handlePreviousCommand(_:)))
+        _ = commandCenter.changePlaybackPositionCommand.addTarget(self, action: #selector(handleSeekCommand(_:)))
 
         UIApplication.shared.beginReceivingRemoteControlEvents()
     }
