@@ -41,10 +41,10 @@ final class MusicFeedFilterTests: XCTestCase {
 
     func testNonMusicTIDRequiresIncludeKeywordInTitleTagOrDesc() {
         XCTAssertTrue(MusicFeedFilter.isEligibleVideo(video(title: "周杰伦《晴天》官方MV", tid: "17")))
-        XCTAssertTrue(MusicFeedFilter.isEligibleVideo(video(title: "周杰伦 晴天", tag: "翻唱", tid: "17")))
+        XCTAssertTrue(MusicFeedFilter.isEligibleVideo(video(title: "周杰伦 晴天", tid: "17", tag: "翻唱")))
         XCTAssertTrue(MusicFeedFilter.isEligibleVideo(video(title: "周杰伦 晴天", desc: "新歌现场", tid: "17")))
-        XCTAssertFalse(MusicFeedFilter.isEligibleVideo(video(title: "游戏实况 第一期", desc: "高能", tag: "游戏", tid: "17")))
-        XCTAssertFalse(MusicFeedFilter.isEligibleVideo(video(title: "随便一个标题", tid: nil, tag: "", desc: "")))
+        XCTAssertFalse(MusicFeedFilter.isEligibleVideo(video(title: "游戏实况 第一期", desc: "高能", tid: "17", tag: "游戏")))
+        XCTAssertFalse(MusicFeedFilter.isEligibleVideo(video(title: "随便一个标题", desc: "", tid: nil, tag: "")))
     }
 
     func testExcludedKeywordsRejectMusicAndNonMusicCategories() {

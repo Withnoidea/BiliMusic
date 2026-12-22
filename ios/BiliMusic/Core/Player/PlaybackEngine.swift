@@ -171,7 +171,7 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     }
 
     private func handleStatus(generation: Int, rawValue: Int, message: String) {
-        guard generation == loadGeneration, let item = currentItem else { return }
+        guard generation == loadGeneration, currentItem != nil else { return }
         guard let status = AVPlayerItem.Status(rawValue: rawValue) else { return }
         if status == .failed {
             fail(message, generation: generation)

@@ -108,7 +108,7 @@ struct SearchView: View {
                 if vm.isLoadingMore {
                     ProgressView()
                         .padding(.vertical, 16)
-                } else if let error = vm.errorMessage,
+                } else if vm.errorMessage != nil,
                           !(vm.kind != .users ? vm.videos.isEmpty : vm.users.isEmpty) {
                     Button("加载更多失败，点击重试") {
                         vm.loadMore()
