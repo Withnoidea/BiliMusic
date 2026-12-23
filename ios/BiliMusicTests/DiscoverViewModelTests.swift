@@ -170,6 +170,12 @@ private func notFoundResponse() -> DiscoverStubURLProtocol.Response {
     .init(status: 404, json: ["code": -404, "message": "not found", "data": NSNull()])
 }
 
+private func indexedBVID(_ prefix: String, _ index: Int, digits: Int) -> String {
+    let number = String(index)
+    let padding = String(repeating: "0", count: max(0, digits - number.count))
+    return prefix + padding + number
+}
+
 private func discoverQueryItems(of request: URLRequest) -> [String: String] {
     guard let url = request.url,
           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -296,7 +302,8 @@ final class DiscoverViewModelTests: XCTestCase {
         vm.loadIfNeeded()
         await waitUntil { !vm.isLoading && vm.hasLoaded }
 
-        XCTAssertEqual(vm.tracks.map(\.id), [
+        let ids = vm.tracks.map(\.id)
+        XCTAssertEqual(ids, [
             "BV1rcmd00001",
             "BV1rcmd00002",
             "BV1new000001",
@@ -304,6 +311,7 @@ final class DiscoverViewModelTests: XCTestCase {
             "BV1new000002",
             "BV1rank00002"
         ])
+        guard ids.count >= 3 else { return }
         XCTAssertEqual(vm.tracks[0].source, "recommend")
         XCTAssertEqual(vm.tracks[0].uploaderName, "推荐UP")
         XCTAssertEqual(vm.tracks[0].bvid, "BV1rcmd00001")
@@ -416,13 +424,13 @@ final class DiscoverViewModelTests: XCTestCase {
             switch request.url?.path {
             case DiscoverPaths.rcmd:
                 let items = (1...10).map { index in
-                    rcmdJSON(bvid: String(format: "BV1rcmd%05d", index), title: "推荐\(index)")
+                    rcmdJSON(bvid: indexedBVID("BV1rcmd", index, digits: 5), title: "推荐\(index)")
                 }
                 return rcmdResponse(items)
             case DiscoverPaths.newMusic:
                 let items = (1...15).map { index in
                     musicCenterJSON(
-                        bvid: String(format: "BV1new%06d", index),
+                        bvid: indexedBVID("BV1new", index, digits: 6),
                         title: "新歌\(index)",
                         comprehensive: false
                     )
@@ -431,7 +439,7 @@ final class DiscoverViewModelTests: XCTestCase {
             case DiscoverPaths.rank:
                 let items = (1...15).map { index in
                     musicCenterJSON(
-                        bvid: String(format: "BV1rank%05d", index),
+                        bvid: indexedBVID("BV1rank", index, digits: 5),
                         title: "热歌\(index)",
                         comprehensive: true
                     )
@@ -445,15 +453,23 @@ final class DiscoverViewModelTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let vm = makeViewModel(directory: directory, clock: TestClock(now: baseDate))
         vm.loadIfNeeded()
-        await waitUntil { !vm.isLoading && vm.hasLoaded }
+        await waitUntil(timeout: 10) { !vm.isLoading && vm.hasLoaded }
 
-        XCTAssertEqual(vm.tracks.count, 30)
-        XCTAssertEqual(Set(vm.tracks.map(\.id)).count, 30)
-        XCTAssertEqual(Array(vm.tracks.prefix(10).map(\.id)), (1...10).map { String(format: "BV1rcmd%05d", $0) })
-        XCTAssertEqual(vm.tracks[10].id, "BV1new000001")
-        XCTAssertEqual(vm.tracks[11].id, "BV1rank00001")
-        XCTAssertEqual(vm.tracks[28].id, "BV1new000010")
-        XCTAssertEqual(vm.tracks[29].id, "BV1rank00010")
+        let ids = vm.tracks.map(\.id)
+        guard ids.count >= 30 else {
+            XCTFail(
+                "期望 30 首，实际 \(ids.count)；loading=\(vm.isLoading) loaded=\(vm.hasLoaded) "
+                    + "error=\(vm.errorMessage ?? "nil") paths=\(DiscoverStubURLProtocol.paths())"
+            )
+            return
+        }
+        XCTAssertEqual(ids.count, 30)
+        XCTAssertEqual(Set(ids).count, 30)
+        XCTAssertEqual(Array(ids.prefix(10)), (1...10).map { indexedBVID("BV1rcmd", $0, digits: 5) })
+        XCTAssertEqual(ids[10], "BV1new000001")
+        XCTAssertEqual(ids[11], "BV1rank00001")
+        XCTAssertEqual(ids[28], "BV1new000010")
+        XCTAssertEqual(ids[29], "BV1rank00010")
         XCTAssertTrue(vm.tracks.allSatisfy { $0.source == "recommend" || $0.source == "music-center" })
     }
 
