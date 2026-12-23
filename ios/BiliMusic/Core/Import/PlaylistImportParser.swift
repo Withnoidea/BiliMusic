@@ -39,8 +39,8 @@ enum PlaylistImportParser {
         let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
 
-        if let id = firstCapture(#"music\.163\.com/[^?\s]*playlist[^?\s]*\?[^#\s]*[?&]id=(\d+)"#, in: line)
-            ?? firstCapture(#"music\.163\.com\S*playlist/(\d+)"#, in: line) {
+        if let id = firstCapture(#"music\.163\.com/[^\s]*playlist[^\s]*[?&]id=(\d+)"#, in: line)
+            ?? firstCapture(#"music\.163\.com/[^\s]*playlist/(\d+)"#, in: line) {
             return PlaylistImportLink(source: .netease, identifier: id, raw: line)
         }
 

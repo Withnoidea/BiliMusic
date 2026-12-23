@@ -98,11 +98,11 @@ enum MediaLoaderLogic {
             .split(separator: ";", maxSplits: 1)
             .first
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
-        if !mime.isEmpty, let type = UTType(mimeType: mime) {
+        if !mime.isEmpty, let type = UTType(mimeType: mime), !type.identifier.hasPrefix("dyn.") {
             return type.identifier
         }
         let ext = fileExtension.lowercased()
-        if !ext.isEmpty, let type = UTType(filenameExtension: ext) {
+        if !ext.isEmpty, let type = UTType(filenameExtension: ext), !type.identifier.hasPrefix("dyn.") {
             return type.identifier
         }
         if mime.hasPrefix("audio/") {

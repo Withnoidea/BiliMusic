@@ -198,9 +198,10 @@ final class LibraryStateTests: XCTestCase {
 
         let moved = TestData.track("c", title: "新的 c")
         XCTAssertTrue(state.replaceTrack(inPlaylist: playlist.id, oldID: "a", with: moved, now: fixedDate.addingTimeInterval(20)))
-        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["c", "b"])
-        XCTAssertEqual(state.playlists.first?.tracks[0].title, "新的 c")
-        XCTAssertEqual(state.playlists.first?.tracks[1].title, "替换后的 b")
+        XCTAssertEqual(state.playlists.first?.tracks.map(\.id), ["b", "c"])
+        XCTAssertEqual(state.playlists.first?.tracks[0].title, "替换后的 b")
+        XCTAssertEqual(state.playlists.first?.tracks[1].title, "测试歌曲")
+        XCTAssertEqual(state.playlists.first?.updatedAt, fixedDate.addingTimeInterval(20))
 
         let duplicateOfExisting = TestData.track("b", title: "不应重复")
         XCTAssertTrue(state.replaceTrack(inPlaylist: playlist.id, oldID: "c", with: duplicateOfExisting, now: fixedDate.addingTimeInterval(30)))

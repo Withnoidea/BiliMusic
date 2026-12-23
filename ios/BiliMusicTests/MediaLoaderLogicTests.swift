@@ -16,7 +16,7 @@ final class MediaLoaderLogicTests: XCTestCase {
         let fallback = try XCTUnwrap(MediaLoaderLogic.customURL(for: noExtension, id: "id"))
         XCTAssertEqual(fallback.path, "/id/audio.m4s")
 
-        let badExtension = try XCTUnwrap(URL(string: "https://upos.bilivideo.com/a/weird.ext/"))
+        let badExtension = try XCTUnwrap(URL(string: "https://upos.bilivideo.com/a/weird.e-t/"))
         let sanitized = try XCTUnwrap(MediaLoaderLogic.customURL(for: badExtension, id: "id2"))
         XCTAssertEqual(sanitized.path, "/id2/audio.m4s")
     }

@@ -560,7 +560,7 @@ final class DiscoverViewModelTests: XCTestCase {
             switch request.url?.path {
             case DiscoverPaths.rcmd:
                 return rcmdResponse([
-                    rcmdJSON(bvid: "BV1fresh00001", title: "新推荐")
+                    rcmdJSON(bvid: "BV1fresh0001", title: "新推荐")
                 ])
             case DiscoverPaths.newMusic, DiscoverPaths.rank:
                 return listResponse([])
@@ -587,13 +587,13 @@ final class DiscoverViewModelTests: XCTestCase {
         XCTAssertTrue(vm.isLoading)
 
         await waitUntil { !vm.isLoading }
-        XCTAssertEqual(vm.tracks.map(\.id), ["BV1fresh00001"])
+        XCTAssertEqual(vm.tracks.map(\.id), ["BV1fresh0001"])
         XCTAssertFalse(vm.isCached)
         XCTAssertNil(vm.cacheDateText)
         XCTAssertNil(vm.errorMessage)
 
         let saved = loadCached(directory)
-        XCTAssertEqual(saved.charts["recommended"]?.tracks.map(\.id), ["BV1fresh00001"])
+        XCTAssertEqual(saved.charts["recommended"]?.tracks.map(\.id), ["BV1fresh0001"])
         XCTAssertEqual(saved.charts["recommended"]?.fetchedAt, baseDate)
     }
 
