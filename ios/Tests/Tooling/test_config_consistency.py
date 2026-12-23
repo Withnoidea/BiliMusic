@@ -33,7 +33,7 @@ class ConfigConsistencyTests(unittest.TestCase):
         config = parse_xcconfig(IOS_ROOT / "Config" / "App.xcconfig")
         self.assertEqual(config["PRODUCT_BUNDLE_IDENTIFIER"], "com.example.bilimusic")
         self.assertEqual(config["MARKETING_VERSION"], "1.0.0")
-        self.assertEqual(config["CURRENT_PROJECT_VERSION"], "1")
+        self.assertEqual(config["CURRENT_PROJECT_VERSION"], "2")
         self.assertEqual(config["IPHONEOS_DEPLOYMENT_TARGET"], "17.0")
         self.assertEqual(config["TARGETED_DEVICE_FAMILY"], "1")
         self.assertEqual(config["SWIFT_VERSION"], "6.0")

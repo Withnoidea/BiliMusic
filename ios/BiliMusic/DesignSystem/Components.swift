@@ -123,6 +123,7 @@ struct TrackRow: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
+        HStack(spacing: 0) {
         Button {
             if let onPlay {
                 onPlay()
@@ -144,7 +145,7 @@ struct TrackRow: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     HStack(spacing: 5) {
-                        Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                        Text(track.displayArtist)
                             .lineLimit(1)
                         if track.duration > 0 {
                             Text("·")
@@ -180,11 +181,28 @@ struct TrackRow: View {
             menuContent
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(track.title)，\(track.artist)")
+        .accessibilityLabel("\(track.title)，\(track.displayArtist)")
+
+        Menu {
+            menuContent
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .accessibilityLabel("\(track.title)的更多操作")
+        .accessibilityIdentifier("trackMore-\(track.id)")
+        }
     }
 
     @ViewBuilder
     private var menuContent: some View {
+        Button {
+            appModel.sourceTrack = track
+        } label: {
+            Label("查看歌曲与音源", systemImage: "info.circle")
+        }
         Button {
             appModel.playNext(track)
         } label: {

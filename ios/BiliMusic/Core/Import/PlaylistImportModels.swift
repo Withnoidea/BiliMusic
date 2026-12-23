@@ -12,13 +12,13 @@ enum PlaylistImportSource: String, Codable, Sendable, CaseIterable {
     }
 }
 
-struct PlaylistImportLink: Hashable, Sendable {
+struct PlaylistImportLink: Codable, Hashable, Sendable {
     let source: PlaylistImportSource
     let identifier: String
     let raw: String
 }
 
-struct PlaylistImportSong: Hashable, Sendable {
+struct PlaylistImportSong: Codable, Hashable, Sendable {
     let name: String
     let artist: String
     let album: String?
@@ -27,7 +27,7 @@ struct PlaylistImportSong: Hashable, Sendable {
     let source: PlaylistImportSource
 }
 
-struct ExternalPlaylist: Sendable, Identifiable {
+struct ExternalPlaylist: Codable, Sendable, Identifiable {
     let source: PlaylistImportSource
     let sourceID: String
     let name: String
@@ -58,7 +58,7 @@ enum MatchConfidence: String, Codable, Sendable {
     }
 }
 
-struct PlaylistMatchCandidate: Hashable, Sendable, Identifiable {
+struct PlaylistMatchCandidate: Codable, Hashable, Sendable, Identifiable {
     let bvid: String?
     let aid: String?
     let title: String
@@ -103,7 +103,7 @@ struct PlaylistMatchCandidate: Hashable, Sendable, Identifiable {
     }
 }
 
-enum PlaylistImportItemStatus: String, Equatable, Sendable {
+enum PlaylistImportItemStatus: String, Codable, Equatable, Sendable {
     case pending
     case matching
     case matched
@@ -125,7 +125,7 @@ enum PlaylistImportItemStatus: String, Equatable, Sendable {
     }
 }
 
-struct PlaylistImportItem: Identifiable, Sendable {
+struct PlaylistImportItem: Codable, Identifiable, Sendable {
     let index: Int
     let song: PlaylistImportSong
     var status: PlaylistImportItemStatus
@@ -145,7 +145,7 @@ struct PlaylistImportItem: Identifiable, Sendable {
     }
 }
 
-enum PlaylistImportPhase: String, Sendable {
+enum PlaylistImportPhase: String, Codable, Sendable {
     case idle
     case fetching
     case searching

@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 EXPECTED_BUNDLE_ID = "com.example.bilimusic"
 EXPECTED_VERSION = "1.0.0"
-EXPECTED_BUILD = "1"
+EXPECTED_BUILD = "2"
 EXPECTED_APP_NAME = "BiliMusic"
 EXPECTED_EXECUTABLE = "BiliMusic"
 EXPECTED_MIN_IOS = "17.0"

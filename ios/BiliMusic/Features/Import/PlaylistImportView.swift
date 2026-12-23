@@ -5,6 +5,7 @@ import UIKit
 struct PlaylistImportView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: PlaylistImportViewModel
     @FocusState private var inputFocused: Bool
 
@@ -44,7 +45,7 @@ struct PlaylistImportView: View {
                         EmptyStateView(
                             icon: "square.and.arrow.down",
                             title: "导入网易云 / QQ 音乐歌单",
-                            message: "粘贴歌单链接后点击「解析歌单」，会把每首歌匹配到 B 站的音乐视频并加入资料库歌单。"
+                            message: "粘贴链接并匹配 B 站音源。先核对版本，只有确认后才会加入资料库；关闭页面会保留审核草稿。"
                         )
                         .padding(.top, 12)
                     }
@@ -55,6 +56,19 @@ struct PlaylistImportView: View {
             .background(Theme.groupedBackground.ignoresSafeArea())
             .navigationTitle("导入歌单")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                if !viewModel.items.isEmpty, !viewModel.isMatching, !viewModel.didCommit {
+                    VStack(spacing: 8) {
+                        Text("未确认的版本不会自动导入。草稿会保存在本机。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button { viewModel.commitSelection() } label: {
+                            Label("确认导入 \(viewModel.selectedCount) 首", systemImage: "checkmark.circle.fill")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.buttonStyle(.borderedProminent).tint(Theme.accent)
+                            .disabled(viewModel.selectedCount == 0).accessibilityIdentifier("importCommitButton")
+                    }.padding().background(.bar)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") {
@@ -74,6 +88,9 @@ struct PlaylistImportView: View {
         }
         .onDisappear {
             viewModel.handleDismissed()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { viewModel.persistReview() }
         }
     }
 
@@ -118,7 +135,7 @@ struct PlaylistImportView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)
-                .disabled(viewModel.isFetching || viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(viewModel.isFetching || viewModel.isMatching || viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("importParseButton")
 
                 Button {
@@ -269,7 +286,7 @@ struct PlaylistImportView: View {
         case .cooldown: return "等待冷却"
         case .retrying: return "正在重试"
         case .paused: return "已暂停"
-        case .finished: return "导入完成"
+        case .finished: return viewModel.didCommit ? "导入完成" : "匹配完成，请核对"
         case .cancelled: return "已取消"
         }
     }
@@ -292,18 +309,18 @@ struct PlaylistImportView: View {
                 Button(role: .destructive) {
                     viewModel.cancelImport()
                 } label: {
-                    Label("取消导入", systemImage: "xmark.circle")
+                        Label("停止匹配", systemImage: "xmark.circle")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("importCancelButton")
             }
-        } else if viewModel.canStartImport && viewModel.progress.phase != .cancelled {
+        } else if viewModel.canStartImport {
             Button {
                 inputFocused = false
                 viewModel.startImport()
             } label: {
-                Label("开始导入", systemImage: "arrow.down.circle.fill")
+                Label("开始匹配音源", systemImage: "magnifyingglass")
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
             }
@@ -313,7 +330,7 @@ struct PlaylistImportView: View {
         } else {
             if hasFailedItem || viewModel.activePlaylistID != nil {
                 HStack(spacing: 10) {
-                    if hasFailedItem {
+                    if hasFailedItem && !viewModel.didCommit {
                         Button {
                             viewModel.retryFailed()
                         } label: {
@@ -348,16 +365,25 @@ struct PlaylistImportView: View {
 
     private var itemListSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("歌曲列表")
+            Text(viewModel.didCommit ? "已提交的匹配结果" : "核对歌曲与版本")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
             LazyVStack(spacing: 10) {
                 ForEach(viewModel.items) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                    if item.status == .matched && !viewModel.didCommit {
+                        Toggle("导入这首歌", isOn: Binding(
+                            get: { viewModel.selectedIDs.contains(item.id) },
+                            set: { _ in viewModel.toggleSelection(item) }
+                        )).font(.subheadline).padding(.horizontal, 12)
+                            .disabled(viewModel.isMatching)
+                    }
                     ImportItemRow(
                         item: item,
-                        canEdit: !viewModel.isMatching && !viewModel.isFetching,
+                        canEdit: !viewModel.isMatching && !viewModel.isFetching && !viewModel.didCommit,
                         onEdit: { viewModel.openManualSearch(for: item) }
                     )
+                    }
                 }
             }
         }

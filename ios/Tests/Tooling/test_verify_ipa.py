@@ -36,7 +36,7 @@ def make_info(**overrides):
     info = {
         "CFBundleIdentifier": "com.example.bilimusic",
         "CFBundleShortVersionString": "1.0.0",
-        "CFBundleVersion": "1",
+        "CFBundleVersion": "2",
         "CFBundleExecutable": "BiliMusic",
         "CFBundleName": "BiliMusic",
         "CFBundleDisplayName": "BiliMusic",
@@ -127,7 +127,7 @@ class VerifyIPATests(unittest.TestCase):
             ipa,
             bundle_id=(info or {}).get("CFBundleIdentifier", "com.example.bilimusic"),
             version=(info or {}).get("CFBundleShortVersionString", "1.0.0"),
-            build=(info or {}).get("CFBundleVersion", "1"),
+            build=(info or {}).get("CFBundleVersion", "2"),
         )
         return ipa
 

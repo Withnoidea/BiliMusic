@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct DiscoverView: View {
     @Environment(AppModel.self) private var appModel
+    @State private var showCharts = false
 
     var body: some View {
         let vm = appModel.discover
@@ -10,6 +11,15 @@ struct DiscoverView: View {
             ScrollView {
                 VStack(spacing: 14) {
                     header(vm)
+                    Picker("发现内容", selection: $showCharts) {
+                        Text("为你推荐").tag(false)
+                        Text("音乐榜单").tag(true)
+                    }.pickerStyle(.segmented).padding(.horizontal, 20)
+                        .accessibilityIdentifier("discoverModePicker")
+                        .onChange(of: showCharts) { _, value in
+                            vm.select(section: value ? .comprehensive : .recommended)
+                        }
+                    if showCharts {
                     Picker(
                         "榜单",
                         selection: Binding(
@@ -17,12 +27,13 @@ struct DiscoverView: View {
                             set: { vm.select(section: $0) }
                         )
                     ) {
-                        ForEach(DiscoverSection.allCases) { section in
+                        ForEach(DiscoverSection.allCases.filter { $0 != .recommended }) { section in
                             Text(section.title).tag(section)
                         }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
+                    }
 
                     if vm.section == .ranking {
                         Picker(
@@ -43,7 +54,7 @@ struct DiscoverView: View {
                     content(vm)
                 }
                 .padding(.top, 8)
-                .padding(.bottom, appModel.player.currentTrack != nil ? 102 : 28)
+                .padding(.bottom, 24)
             }
             .background(Theme.groupedBackground.ignoresSafeArea())
             .navigationTitle("发现")
@@ -54,15 +65,12 @@ struct DiscoverView: View {
     }
 
     private func header(_ vm: DiscoverViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("BiliMusic")
-                        .font(.system(size: 32, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(vm.section.title + (vm.section == .ranking ? " · \(vm.rankingSource.title)" : ""))
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.92))
+                    Text("喜欢的声音，随身带走。").font(.headline).foregroundStyle(Theme.textPrimary)
+                    Text(vm.section == .recommended ? "B 站原生推荐 · 音乐中心精选" : "B 站榜单 · 保留原始音源")
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 Button {
@@ -80,16 +88,33 @@ struct DiscoverView: View {
                             Text("登录")
                         }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.white.opacity(0.2), in: Capsule())
+                        .background(Theme.accent.opacity(0.1), in: Capsule())
                     }
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("discoverLoginButton")
             }
+            if let track = vm.tracks.first {
+                Button { appModel.play(track: track, in: vm.tracks) } label: {
+                    ZStack(alignment: .bottomLeading) {
+                        GeometryReader { geometry in
+                            RemoteCover(urlString: track.coverURL, size: geometry.size.width, cornerRadius: 20)
+                        }.frame(height: 190).clipped()
+                        LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("此刻，听点喜欢的").font(.caption).foregroundStyle(.white.opacity(0.85))
+                            Text(track.title).font(.title2.bold()).lineLimit(2).foregroundStyle(.white)
+                            HStack { Text(track.displayArtist).font(.caption); Spacer(); Image(systemName: "play.circle.fill").font(.title) }
+                                .foregroundStyle(.white)
+                        }.padding(18)
+                    }.frame(height: 190).clipShape(RoundedRectangle(cornerRadius: 20))
+                }.buttonStyle(.plain).accessibilityLabel("播放精选：\(track.title)")
+            }
             if !vm.tracks.isEmpty {
+                ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     Button {
                         appModel.playAll(vm.tracks)
@@ -108,10 +133,10 @@ struct DiscoverView: View {
                     } label: {
                         Label("下载全部", systemImage: "arrow.down.circle")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.accent)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(.white.opacity(0.18), in: Capsule())
+                            .background(Theme.accent.opacity(0.08), in: Capsule())
                     }
                     .buttonStyle(.plain)
 
@@ -121,10 +146,10 @@ struct DiscoverView: View {
                         } label: {
                             Label("换一批", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.accent)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(.white.opacity(0.18), in: Capsule())
+                                .background(Theme.accent.opacity(0.08), in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(vm.isLoading)
@@ -132,12 +157,14 @@ struct DiscoverView: View {
                     }
                 }
                 .padding(.top, 4)
+                Button { appModel.playAll(vm.tracks) } label: { Label("播放全部", systemImage: "play.fill") }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                }
             }
         }
-        .padding(18)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.heroGradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
     }
 
     @ViewBuilder
@@ -170,7 +197,7 @@ struct DiscoverView: View {
                         if vm.isLoading {
                             Text("正在刷新…")
                         } else {
-                            Text("网络不可用")
+                            Text("已保存的推荐")
                         }
                     }
                     .font(.caption)

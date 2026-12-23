@@ -19,6 +19,7 @@ final class AppModel {
     var selectedTab: AppTab = .discover
     var showNowPlaying = false
     var showLogin = false
+    var sourceTrack: Track?
     var showPlaylistImport = false
     var playlistImportTarget: UUID?
     var pendingPlaylistReveal: UUID?
@@ -173,6 +174,21 @@ final class AppModel {
     }
 
     // MARK: - Playlist import
+
+    /// Stage a complete library value and publish it only after the atomic write succeeds.
+    func commitReviewedImport(_ tracks: [Track], external: ExternalPlaylist, destination: UUID, createsNew: Bool) -> Bool {
+        var updated = library
+        if !updated.playlists.contains(where: { $0.id == destination }) {
+            guard createsNew else { return false }
+            let now = Date()
+            updated.playlists.insert(Playlist(id: destination, name: external.name.nilIfEmpty ?? "导入的歌单",
+                detail: "从\(external.source.title)导入", coverURL: external.coverURL, tracks: [], createdAt: now, updatedAt: now), at: 0)
+        }
+        _ = updated.importTracks(tracks, toPlaylist: destination)
+        guard libraryStore.save(updated) else { return false }
+        library = updated
+        return true
+    }
 
     func openPlaylistImport(targetPlaylist: UUID? = nil) {
         playlistImportTarget = targetPlaylist

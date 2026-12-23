@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class PlaylistImportViewModel {
     var inputText = ""
+    private(set) var selectedIDs: Set<String> = []
+    private(set) var didCommit = false
     private(set) var links: [PlaylistImportLink] = []
     private(set) var invalidLines: [String] = []
     private(set) var parseTruncated = false
@@ -33,13 +35,34 @@ final class PlaylistImportViewModel {
     @ObservationIgnored private var matchTask: Task<Void, Never>?
     @ObservationIgnored private var manualTask: Task<Void, Never>?
     @ObservationIgnored private var activeIndexMap: [Int] = []
-    @ObservationIgnored private var pendingWrites: [(itemID: String, track: Track)] = []
-    @ObservationIgnored private var itemWrittenTrackIDs: [String: String] = [:]
+    @ObservationIgnored private let draftStore: JSONStateStore<ImportReviewDraft>
+    @ObservationIgnored private var committedPlaylistID: UUID?
+    @ObservationIgnored private var plannedPlaylistID: UUID?
 
     init(appModel: AppModel, targetPlaylistID: UUID?) {
         self.appModel = appModel
         self.targetPlaylistID = targetPlaylistID
         self.service = PlaylistImportService(client: appModel.client)
+        self.draftStore = JSONStateStore(fileName: "import-review-\(targetPlaylistID?.uuidString ?? "new").v1.json", defaultValue: { ImportReviewDraft() })
+        let saved = draftStore.load()
+        if saved.schemaVersion == 1, saved.targetPlaylistID == targetPlaylistID, !saved.items.isEmpty {
+            inputText = saved.inputText
+            playlists = saved.playlists
+            items = saved.items.map { item in
+                var restored = item
+                if restored.status == .matching { restored.status = .pending }
+                return restored
+            }
+            selectedIDs = saved.selectedIDs
+            committedPlaylistID = saved.committedPlaylistID
+            plannedPlaylistID = saved.plannedPlaylistID
+            activePlaylistID = saved.committedPlaylistID
+            didCommit = saved.committedPlaylistID != nil
+            links = PlaylistImportParser.parse(inputText).links
+            didComplete = !items.contains { $0.status == .pending || $0.status == .skipped }
+            recomputeCounts()
+            progress.phase = didComplete ? .finished : .paused
+        }
     }
 
     var targetPlaylistName: String? {
@@ -64,12 +87,13 @@ final class PlaylistImportViewModel {
     }
 
     var canStartImport: Bool {
-        !items.isEmpty && !isFetching && !isMatching && !didComplete && links.isEmpty == false
+        !items.isEmpty && !isFetching && !isMatching && !didComplete && !didCommit && links.isEmpty == false
     }
 
     // MARK: - Fetch
 
     func fetchPlaylists() {
+        guard !isMatching, !isFetching else { return }
         let parsed = PlaylistImportParser.parse(inputText)
         links = parsed.links
         invalidLines = parsed.invalidLines
@@ -83,8 +107,11 @@ final class PlaylistImportViewModel {
         matchError = nil
         playlists = []
         items = []
-        pendingWrites = []
-        itemWrittenTrackIDs = [:]
+        selectedIDs = []
+        didCommit = false
+        committedPlaylistID = nil
+        plannedPlaylistID = nil
+        draftStore.save(ImportReviewDraft())
         activePlaylistID = nil
         didComplete = false
         isMatching = false
@@ -116,9 +143,10 @@ final class PlaylistImportViewModel {
                 self.items = []
                 return
             }
-            let songs = fetched.flatMap(\.tracks)
+            let songs = Array(fetched.flatMap(\.tracks).prefix(1000))
             self.items = songs.enumerated().map { PlaylistImportItem(index: $0.offset, song: $0.element) }
             self.progress = PlaylistImportProgress(total: self.items.count, phase: .idle)
+            self.saveDraft()
         }
     }
 
@@ -126,12 +154,11 @@ final class PlaylistImportViewModel {
 
     func startImport() {
         guard !items.isEmpty, !isMatching, !isFetching else { return }
-        guard ensureTargetPlaylist() != nil else {
-            matchError = "目标歌单不存在或无法创建"
-            return
-        }
-        activeIndexMap = items.map(\.index)
-        beginMatching(songs: items.map(\.song))
+        guard !didCommit else { return }
+        let pending = items.filter { $0.status == .pending || $0.status == .skipped }
+        guard !pending.isEmpty else { return }
+        activeIndexMap = pending.map(\.index)
+        beginMatching(songs: pending.map(\.song))
     }
 
     func togglePause() {
@@ -143,10 +170,12 @@ final class PlaylistImportViewModel {
         } else {
             isPaused = true
             progress.phase = .paused
-            flushPendingWrites()
+            saveDraft()
             Task { await service.pause() }
         }
     }
+
+    func persistReview() { saveDraft() }
 
     func cancelImport() {
         guard isMatching else { return }
@@ -154,17 +183,17 @@ final class PlaylistImportViewModel {
         isPaused = false
         matchTask?.cancel()
         Task { await service.cancelMatching() }
-        flushPendingWrites()
         for index in items.indices where items[index].status == .pending || items[index].status == .matching {
             items[index].status = .skipped
         }
         recomputeCounts()
         progress.phase = .cancelled
         progress.cooldownSeconds = nil
+        saveDraft()
     }
 
     func retryFailed() {
-        guard !isMatching else { return }
+        guard !isMatching, !didCommit else { return }
         let failedIndices = items.indices.filter { items[$0].status == .failed }
         guard !failedIndices.isEmpty else { return }
         for index in failedIndices {
@@ -214,10 +243,11 @@ final class PlaylistImportViewModel {
             updated.selected = incoming.selected
             updated.errorMessage = incoming.errorMessage
             items[index] = updated
-            if updated.status == .matched, let selected = updated.selected {
-                enqueueWriteIfNeeded(item: updated, candidate: selected)
+            if updated.status == .matched, updated.selected?.isValid == true {
+                selectedIDs.insert(updated.id)
             }
             recomputeCounts()
+            if progress.completed % 10 == 0 { saveDraft() }
         case .progress(let incoming):
             progress.phase = incoming.phase
             progress.currentTrackLabel = incoming.currentTrackLabel
@@ -227,19 +257,19 @@ final class PlaylistImportViewModel {
     }
 
     private func finishMatching() {
-        flushPendingWrites()
         isMatching = false
         isPaused = false
         recomputeCounts()
         progress.phase = .finished
         progress.cooldownSeconds = nil
         didComplete = true
+        saveDraft()
         let matched = progress.matched
         var parts = ["已匹配 \(matched) 首"]
         if progress.needsReview > 0 { parts.append("待确认 \(progress.needsReview) 首") }
         if progress.notFound > 0 { parts.append("未找到 \(progress.notFound) 首") }
         if progress.failed > 0 { parts.append("失败 \(progress.failed) 首") }
-        appModel.showToast("导入完成：" + parts.joined(separator: "，"))
+        appModel.showToast("匹配完成，请核对：" + parts.joined(separator: "，"))
     }
 
     private func recomputeCounts() {
@@ -253,56 +283,62 @@ final class PlaylistImportViewModel {
         progress.completed = items.filter { finishedStatuses.contains($0.status) }.count
     }
 
-    // MARK: - Writing to the app library
+    // MARK: - Review transaction
 
-    @discardableResult
-    private func ensureTargetPlaylist() -> UUID? {
+    var selectedCount: Int { currentDraft().selectedTracks.count }
+
+    func toggleSelection(_ item: PlaylistImportItem) {
+        guard !didCommit, !isMatching, item.status == .matched, item.selected?.isValid == true else { return }
+        if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) }
+        else { selectedIDs.insert(item.id) }
+        saveDraft()
+    }
+
+    private func currentDraft() -> ImportReviewDraft {
+        ImportReviewDraft(inputText: inputText, playlists: playlists, items: items, selectedIDs: selectedIDs,
+                          targetPlaylistID: targetPlaylistID, committedPlaylistID: committedPlaylistID, plannedPlaylistID: plannedPlaylistID)
+    }
+
+    private func saveDraft() {
+        if !draftStore.save(currentDraft()) {
+            matchError = "无法保存审核草稿，请保留此页面并检查存储空间"
+        }
+    }
+
+    func commitSelection() {
+        guard !isMatching, !didCommit else { return }
+        let tracks = currentDraft().selectedTracks
+        guard !tracks.isEmpty, let first = playlists.first else { return }
+        let destination: UUID
         if let targetPlaylistID {
             guard appModel.library.playlists.contains(where: { $0.id == targetPlaylistID }) else {
-                return nil
+                matchError = "目标歌单不存在，请重新选择"
+                return
             }
-            if activePlaylistID == nil {
-                activePlaylistID = targetPlaylistID
-            }
-            return targetPlaylistID
+            destination = targetPlaylistID
+        } else {
+            destination = plannedPlaylistID ?? UUID()
+            plannedPlaylistID = destination
         }
-        if let activePlaylistID,
-           appModel.library.playlists.contains(where: { $0.id == activePlaylistID }) {
-            return activePlaylistID
-        }
-        guard let first = playlists.first else { return nil }
-        let id = appModel.importCreatePlaylist(first)
-        activePlaylistID = id
-        return id
-    }
-
-    private func enqueueWriteIfNeeded(item: PlaylistImportItem, candidate: PlaylistMatchCandidate) {
-        guard itemWrittenTrackIDs[item.id] == nil,
-              !pendingWrites.contains(where: { $0.itemID == item.id }) else {
+        guard draftStore.save(currentDraft()) else {
+            matchError = "无法保存提交记录，未更改资料库，请检查存储空间后重试"
             return
         }
-        let track = candidate.makeTrack(for: item.song)
-        guard !track.id.isEmpty else { return }
-        pendingWrites.append((item.id, track))
-        if pendingWrites.count >= 10 {
-            flushPendingWrites()
+        guard appModel.commitReviewedImport(tracks, external: first, destination: destination, createsNew: targetPlaylistID == nil) else {
+            matchError = "无法保存歌单，请检查存储空间后重试"
+            return
         }
-    }
-
-    private func flushPendingWrites() {
-        guard !pendingWrites.isEmpty, let playlistID = ensureTargetPlaylist() else { return }
-        let writes = pendingWrites
-        pendingWrites.removeAll()
-        _ = appModel.importAppendTracks(writes.map { $0.track }, toPlaylist: playlistID)
-        for write in writes {
-            itemWrittenTrackIDs[write.itemID] = write.track.id
-        }
+        activePlaylistID = destination
+        committedPlaylistID = destination
+        didCommit = true
+        saveDraft()
+        appModel.showToast("已确认导入 \(tracks.count) 首歌曲")
     }
 
     // MARK: - Manual matching
 
     func openManualSearch(for item: PlaylistImportItem) {
-        guard !isMatching else { return }
+        guard !isMatching, !didCommit else { return }
         manualItemID = item.id
         let cleaned = PlaylistMatchEngine.cleanTitle(item.song.name)
         let title = cleaned.isEmpty ? item.song.name : cleaned
@@ -361,27 +397,8 @@ final class PlaylistImportViewModel {
               let index = items.firstIndex(where: { $0.id == itemID }) else {
             return
         }
-        flushPendingWrites()
-        guard let playlistID = ensureTargetPlaylist() else {
-            manualSearchError = "目标歌单不存在"
-            return
-        }
-        let song = items[index].song
-        let newTrack = candidate.makeTrack(for: song)
-        guard !newTrack.id.isEmpty else { return }
-
-        let previousTrackID = itemWrittenTrackIDs[itemID] ?? items[index].selected?.trackID
-        if let previousTrackID, previousTrackID != newTrack.id {
-            let replaced = appModel.importReplaceTrack(inPlaylist: playlistID, oldID: previousTrackID, with: newTrack)
-            if !replaced {
-                _ = appModel.importAppendTracks([newTrack], toPlaylist: playlistID)
-            }
-        } else if previousTrackID == newTrack.id {
-            _ = appModel.importReplaceTrack(inPlaylist: playlistID, oldID: newTrack.id, with: newTrack)
-        } else {
-            _ = appModel.importAppendTracks([newTrack], toPlaylist: playlistID)
-        }
-        itemWrittenTrackIDs[itemID] = newTrack.id
+        guard !didCommit, candidate.isValid else { return }
+        selectedIDs.insert(itemID)
         items[index].selected = candidate
         if !items[index].candidates.contains(where: { $0.id == candidate.id }) {
             items[index].candidates.insert(candidate, at: 0)
@@ -392,11 +409,11 @@ final class PlaylistImportViewModel {
         if didComplete {
             progress.phase = .finished
         }
+        saveDraft()
         closeManualSearch()
     }
 
     func openImportedPlaylist() {
-        flushPendingWrites()
         if let activePlaylistID {
             appModel.showPlaylist(activePlaylistID)
         }
@@ -411,6 +428,6 @@ final class PlaylistImportViewModel {
             matchTask?.cancel()
             Task { await service.cancelMatching() }
         }
-        flushPendingWrites()
+        saveDraft()
     }
 }

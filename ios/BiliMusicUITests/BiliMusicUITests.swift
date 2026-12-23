@@ -36,18 +36,16 @@ final class BiliMusicUITests: XCTestCase {
         XCTAssertTrue(app.searchFields.firstMatch.exists)
     }
 
-    func testLibraryTabShowsAllSegments() {
+    func testLibraryOverviewOpensOfflineMusic() {
         let app = launchApp()
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
         tabBar.buttons["资料库"].tap()
         XCTAssertTrue(app.navigationBars["资料库"].waitForExistence(timeout: 5))
-        let segments = app.segmentedControls.firstMatch
-        XCTAssertTrue(segments.waitForExistence(timeout: 5))
-        for title in ["最近", "我喜欢", "歌单", "下载"] {
-            XCTAssertTrue(segments.buttons[title].exists, "缺少分段：\(title)")
+        for identifier in ["libraryRecent", "libraryFavorites", "libraryDownloads", "libraryPlaylists"] {
+            XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 5))
         }
-        segments.buttons["下载"].tap()
+        app.buttons["libraryDownloads"].tap()
         XCTAssertTrue(app.staticTexts["本地音乐"].waitForExistence(timeout: 5) || app.staticTexts["还没有下载的歌曲"].exists)
     }
 
@@ -57,9 +55,7 @@ final class BiliMusicUITests: XCTestCase {
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
         tabBar.buttons["资料库"].tap()
         XCTAssertTrue(app.navigationBars["资料库"].waitForExistence(timeout: 5))
-        let segments = app.segmentedControls.firstMatch
-        XCTAssertTrue(segments.waitForExistence(timeout: 5))
-        segments.buttons["歌单"].tap()
+        app.buttons["libraryPlaylists"].tap()
 
         let createButton = app.buttons["createPlaylistButton"]
         XCTAssertTrue(createButton.waitForExistence(timeout: 5))
@@ -91,7 +87,7 @@ final class BiliMusicUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["发现"].waitForExistence(timeout: 5))
         let segments = app.segmentedControls.firstMatch
         XCTAssertTrue(segments.waitForExistence(timeout: 5))
-        for title in ["推荐", "综合热歌榜", "新歌速递", "音乐区排行"] {
+        for title in ["为你推荐", "音乐榜单"] {
             XCTAssertTrue(segments.buttons[title].exists, "缺少发现分段：\(title)")
         }
         XCTAssertTrue(app.buttons["discoverLoginButton"].exists)
@@ -146,9 +142,7 @@ final class BiliMusicUITests: XCTestCase {
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
         tabBar.buttons["资料库"].tap()
         XCTAssertTrue(app.navigationBars["资料库"].waitForExistence(timeout: 5))
-        let segments = app.segmentedControls.firstMatch
-        XCTAssertTrue(segments.waitForExistence(timeout: 5))
-        segments.buttons["歌单"].tap()
+        app.buttons["libraryPlaylists"].tap()
 
         let importButton = app.buttons["importPlaylistButton"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 5))

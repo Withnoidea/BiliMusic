@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 
 @MainActor
 struct NowPlayingView: View {
@@ -7,6 +8,8 @@ struct NowPlayingView: View {
 
     @State private var sliderValue: Double?
     @State private var showQueue = false
+    @State private var showLyrics = false
+    @State private var showSource = false
 
     var body: some View {
         ZStack {
@@ -20,13 +23,38 @@ struct NowPlayingView: View {
             VStack(spacing: 12) {
                 topBar
                 if let track = appModel.player.currentTrack {
-                    coverAndInfo(track)
-                    lyricsPanel(track)
+                    if showLyrics {
+                        HStack(spacing: 12) {
+                            RemoteCover(urlString: track.coverURL, size: 48)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(track.title).font(.headline).lineLimit(2)
+                                Text(track.displayArtist).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        lyricsPanel(track)
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 22) {
+                                coverAndInfo(track)
+                                HStack(spacing: 10) {
+                                    if appModel.downloads.isDownloaded(track.id) {
+                                        BadgeLabel(text: "已离线保存", color: .green)
+                                    }
+                                    Button { showSource = true } label: {
+                                        Label("查看音源", systemImage: "info.circle").font(.caption)
+                                    }.frame(minHeight: 44)
+                                }
+                            }.frame(maxWidth: .infinity).padding(.vertical, 18)
+                        }
+                        Spacer(minLength: 0)
+                    }
                     if let error = appModel.player.errorMessage {
                         errorBanner(error)
                     }
                     progressSection
                     controls
+                    playerTools(track)
                 } else {
                     Spacer()
                     EmptyStateView(
@@ -47,6 +75,9 @@ struct NowPlayingView: View {
             QueueView()
                 .environment(appModel)
         }
+        .sheet(isPresented: $showSource) {
+            if let track = appModel.player.currentTrack { TrackSourceView(track: track).environment(appModel) }
+        }
         .onDisappear {
             sliderValue = nil
         }
@@ -64,18 +95,19 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel("关闭正在播放")
             Spacer()
-            Text("正在播放")
+            Text(showLyrics ? "歌词" : "正在播放")
                 .font(.headline)
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
-            Color.clear
-                .frame(width: 44, height: 44)
+            Button { showSource = true } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+            }.accessibilityLabel("查看歌曲与音源")
         }
     }
 
     private func coverAndInfo(_ track: Track) -> some View {
         VStack(spacing: 10) {
-            RemoteCover(urlString: track.coverURL, size: 200, cornerRadius: 22)
+            RemoteCover(urlString: track.coverURL, size: 260, cornerRadius: 22)
                 .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
             VStack(spacing: 4) {
                 Text(track.title)
@@ -83,7 +115,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                Text(track.displayArtist)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
@@ -158,7 +190,7 @@ struct NowPlayingView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 4) {
             Button {
                 appModel.player.cycleMode()
             } label: {
@@ -233,4 +265,37 @@ struct NowPlayingView: View {
             .accessibilityLabel("播放队列")
         }
     }
+
+    private func playerTools(_ track: Track) -> some View {
+        HStack {
+            Button { appModel.toggleFavorite(track) } label: {
+                Image(systemName: appModel.isFavorite(track.id) ? "heart.fill" : "heart")
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel(appModel.isFavorite(track.id) ? "取消喜欢" : "我喜欢")
+            Spacer()
+            Button { showLyrics.toggle() } label: {
+                Image(systemName: showLyrics ? "square.stack" : "text.bubble")
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel(showLyrics ? "显示封面" : "显示歌词")
+            Spacer()
+            AudioRoutePicker().frame(width: 44, height: 44).accessibilityLabel("音频输出")
+            Spacer()
+            Button { appModel.download(track) } label: {
+                Image(systemName: appModel.downloads.isDownloaded(track.id) ? "checkmark.circle" : "arrow.down.circle")
+                    .frame(width: 44, height: 44)
+            }.accessibilityLabel("离线保存")
+        }.foregroundStyle(Theme.accent).padding(.top, 4)
+    }
+}
+
+@MainActor
+private struct AudioRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .secondaryLabel
+        view.activeTintColor = .systemPink
+        view.prioritizesVideoDevices = false
+        return view
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }

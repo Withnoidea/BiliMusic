@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 
 private enum LibrarySection: String, CaseIterable, Identifiable {
+    case overview
     case recent
     case favorites
     case playlists
@@ -11,6 +12,7 @@ private enum LibrarySection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .overview: return "资料库"
         case .recent: return "最近"
         case .favorites: return "我喜欢"
         case .playlists: return "歌单"
@@ -40,7 +42,9 @@ private enum LocalTrackSort: String, CaseIterable, Identifiable {
 @MainActor
 struct LibraryView: View {
     @Environment(AppModel.self) private var appModel
-    @State private var section: LibrarySection = .recent
+    @State private var section: LibrarySection = .overview
+    @State private var showBatch = false
+    @State private var downloadPage = 0
     @State private var showCreatePlaylist = false
     @State private var pendingDeletePlaylist: Playlist?
     @State private var localSearch = ""
@@ -50,8 +54,18 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
+                if section != .overview {
+                HStack {
+                    Button { section = .overview } label: {
+                        Label("资料库概览", systemImage: "chevron.left")
+                    }.frame(minHeight: 44)
+                    Spacer()
+                    if section == .favorites || section == .recent {
+                        Button("多选") { showBatch = true }.frame(minHeight: 44)
+                    }
+                }.padding(.horizontal, 20)
                 Picker("资料库", selection: $section) {
-                    ForEach(LibrarySection.allCases) { item in
+                    ForEach(LibrarySection.allCases.filter { $0 != .overview }) { item in
                         Text(item.title).tag(item)
                     }
                 }
@@ -59,10 +73,13 @@ struct LibraryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .accessibilityIdentifier("librarySectionPicker")
+                }
 
                 ScrollView {
                     Group {
                         switch section {
+                        case .overview:
+                            overviewContent
                         case .recent:
                             recentContent
                         case .favorites:
@@ -73,7 +90,7 @@ struct LibraryView: View {
                             downloadsContent
                         }
                     }
-                    .padding(.bottom, appModel.player.currentTrack != nil ? 102 : 28)
+                    .padding(.bottom, 24)
                 }
             }
             .background(Theme.groupedBackground.ignoresSafeArea())
@@ -82,7 +99,7 @@ struct LibraryView: View {
                 PlaylistDetailView(playlistID: playlistID)
             }
             .toolbar {
-                if section == .playlists {
+                if section == .playlists || section == .overview {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             appModel.openPlaylistImport(targetPlaylist: nil)
@@ -126,6 +143,10 @@ struct LibraryView: View {
                     }
                 )
             }
+            .sheet(isPresented: $showBatch) {
+                BatchTrackActionsView(tracks: section == .favorites ? appModel.library.favoriteTracks : appModel.library.recentTracks)
+                    .environment(appModel)
+            }
             .alert(
                 "删除歌单",
                 isPresented: Binding(
@@ -148,6 +169,60 @@ struct LibraryView: View {
     }
 
     // MARK: - Recent / Favorites
+
+    private var overviewContent: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Text("喜欢的声音，随身带走。")
+                .font(.subheadline).foregroundStyle(Theme.textSecondary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                shortcut(.favorites, icon: "heart.fill", detail: "\(appModel.library.favoriteTracks.count) 首歌曲", identifier: "libraryFavorites")
+                shortcut(.downloads, icon: "arrow.down.circle.fill", detail: "\(appModel.downloads.downloads.count) 首已保存", identifier: "libraryDownloads")
+                shortcut(.recent, icon: "clock.arrow.circlepath", detail: "继续上次的旋律", identifier: "libraryRecent")
+                shortcut(.playlists, icon: "music.note.list", detail: "\(appModel.library.playlists.count) 个歌单", identifier: "libraryPlaylists")
+            }
+            Button { appModel.openPlaylistImport() } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "square.and.arrow.down").font(.title2).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("把歌单带过来").font(.headline).foregroundStyle(Theme.textPrimary)
+                        Text("网易云 / QQ 音乐 · 先核对，再导入").font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textSecondary)
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+            }.buttonStyle(.plain).accessibilityIdentifier("libraryImportCard")
+            HStack {
+                Text("我的歌单").font(.title2.bold())
+                Spacer()
+                Button { showCreatePlaylist = true } label: { Label("新建", systemImage: "plus") }
+                    .font(.subheadline).frame(minHeight: 44)
+            }
+            if appModel.library.playlists.isEmpty {
+                EmptyStateView(icon: "music.note.list", title: "从第一张歌单开始", message: "创建歌单，或把其他平台的收藏带过来。", actionTitle: "新建歌单", action: { showCreatePlaylist = true })
+            } else {
+                LazyVStack(spacing: 12) {
+                    ForEach(appModel.library.playlists) { playlist in
+                        NavigationLink(value: playlist.id) { PlaylistCard(playlist: playlist) }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }.padding(.horizontal, 20).padding(.top, 6)
+    }
+
+    private func shortcut(_ target: LibrarySection, icon: String, detail: String, identifier: String) -> some View {
+        Button { section = target } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title2).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(target == .downloads ? "离线音乐" : target.title).font(.subheadline.bold()).foregroundStyle(Theme.textPrimary)
+                    Text(detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }.padding(16).frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+        }.buttonStyle(.plain).accessibilityIdentifier(identifier)
+    }
 
     private var recentContent: some View {
         let tracks = appModel.library.recentTracks
@@ -260,7 +335,11 @@ struct LibraryView: View {
         let activeJobs = downloads.jobs.filter { $0.isActive || $0.state == .failed }
         let localTracks = filteredLocalTracks(downloads.downloads)
         return VStack(spacing: 16) {
-            if !activeJobs.isEmpty {
+            Picker("离线音乐", selection: $downloadPage) {
+                Text("已保存").tag(0)
+                Text("下载任务 (\(activeJobs.count))").tag(1)
+            }.pickerStyle(.segmented).padding(.horizontal, 16)
+            if downloadPage == 1 && !activeJobs.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("下载队列")
                         .font(.headline)
@@ -280,14 +359,16 @@ struct LibraryView: View {
                 .padding(.top, 6)
             }
 
-            if downloads.downloads.isEmpty && activeJobs.isEmpty {
+            if downloadPage == 1 && activeJobs.isEmpty {
+                EmptyStateView(icon: "checkmark.circle", title: "没有待处理的下载", message: "歌曲下载完成后会出现在「已保存」。")
+            } else if downloadPage == 0 && downloads.downloads.isEmpty {
                 EmptyStateView(
                     icon: "arrow.down.circle",
                     title: "还没有下载的歌曲",
                     message: "在歌曲菜单中选择「下载」即可离线播放。"
                 )
                 .padding(.top, 32)
-            } else if !downloads.downloads.isEmpty {
+            } else if downloadPage == 0 && !downloads.downloads.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("本地音乐")
                         .font(.headline)
@@ -595,6 +676,7 @@ private struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showEdit = false
     @State private var showAddTracks = false
+    @State private var showBatchActions = false
     @State private var showDeleteConfirm = false
     @State private var pendingRemoveTrack: Track?
     @State private var editMode: EditMode = .inactive
@@ -631,6 +713,9 @@ private struct PlaylistDetailView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { showBatchActions = true } label: {
+                            Label("多选管理", systemImage: "checklist")
+                        }
                         Button {
                             showEdit = true
                         } label: {
@@ -673,6 +758,9 @@ private struct PlaylistDetailView: View {
         .sheet(isPresented: $showAddTracks) {
             PlaylistTrackPickerSheet(playlistID: playlistID)
                 .environment(appModel)
+        }
+        .sheet(isPresented: $showBatchActions) {
+            if let playlist { BatchTrackActionsView(tracks: playlist.tracks).environment(appModel) }
         }
         .alert("删除歌单", isPresented: $showDeleteConfirm) {
             Button("删除", role: .destructive) {

@@ -4,6 +4,10 @@ import Observation
 enum DownloadLogic {
     static let maxConcurrent = 2
 
+    static func isCompleteFile(size: Int64, expected: Int64) -> Bool {
+        size > 0 && (expected <= 0 || size == expected)
+    }
+
     static func sanitizeFilename(_ name: String) -> String {
         var value = name.replacingOccurrences(
             of: "[\\x00-\\x1F/\\\\?%*:|\"<>]",
@@ -167,6 +171,18 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
         let taskID = downloadTask.taskIdentifier
         let stagingDirectory = AppPaths.staging
         do {
+            guard let response = downloadTask.response as? HTTPURLResponse,
+                  (200...299).contains(response.statusCode) else {
+                throw BiliError.network
+            }
+            let contentType = response.mimeType?.lowercased() ?? ""
+            guard !contentType.contains("text/"), !contentType.contains("json") else {
+                throw BiliError.noAudioStream
+            }
+            let size = ((try FileManager.default.attributesOfItem(atPath: location.path))[.size] as? NSNumber)?.int64Value ?? 0
+            guard DownloadLogic.isCompleteFile(size: size, expected: response.expectedContentLength) else {
+                throw URLError(.cannotDecodeContentData)
+            }
             try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
             let destination = stagingDirectory.appendingPathComponent("\(taskID)-\(filename)")
             if FileManager.default.fileExists(atPath: destination.path) {
@@ -335,7 +351,7 @@ final class DownloadService {
         let url = AppPaths.downloads.appendingPathComponent(item.filename)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
-        return size > 0 ? url : nil
+        return DownloadLogic.isCompleteFile(size: size, expected: item.size) ? url : nil
     }
 
     func isDownloaded(_ trackID: String) -> Bool {
@@ -343,7 +359,7 @@ final class DownloadService {
         let url = AppPaths.downloads.appendingPathComponent(item.filename)
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
-        return size > 0
+        return DownloadLogic.isCompleteFile(size: size, expected: item.size)
     }
 
     func hasActiveJob(_ trackID: String) -> Bool {

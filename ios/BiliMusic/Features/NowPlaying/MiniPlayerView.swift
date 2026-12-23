@@ -19,7 +19,7 @@ struct MiniPlayerView: View {
                             .foregroundStyle(.red)
                             .lineLimit(1)
                     } else {
-                        Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                        Text(track.displayArtist)
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
@@ -36,7 +36,7 @@ struct MiniPlayerView: View {
                         Image(systemName: appModel.player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.title3)
                             .foregroundStyle(Theme.textPrimary)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -48,7 +48,7 @@ struct MiniPlayerView: View {
                     Image(systemName: "forward.end.fill")
                         .font(.body)
                         .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 34, height: 36)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

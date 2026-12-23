@@ -11,26 +11,23 @@ struct RootView: View {
                 set: { appModel.selectedTab = $0 }
             )) {
                 DiscoverView()
+                    .modifier(PlayerDockModifier())
                     .tabItem { Label("发现", systemImage: "sparkles") }
                     .tag(AppTab.discover)
                 SearchView()
+                    .modifier(PlayerDockModifier())
                     .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                     .tag(AppTab.search)
                 LibraryView()
+                    .modifier(PlayerDockModifier())
                     .tabItem { Label("资料库", systemImage: "music.note.list") }
                     .tag(AppTab.library)
                 SettingsView()
+                    .modifier(PlayerDockModifier())
                     .tabItem { Label("设置", systemImage: "gearshape") }
                     .tag(AppTab.settings)
             }
             .tint(Theme.accent)
-
-            if appModel.player.currentTrack != nil {
-                MiniPlayerView()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 58)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
 
             if let toast = appModel.toastMessage {
                 Text(toast)
@@ -61,5 +58,24 @@ struct RootView: View {
                 .environment(appModel)
         }
         .preferredColorScheme(appModel.settings.theme.colorScheme)
+        .sheet(item: Binding(get: { appModel.sourceTrack }, set: { appModel.sourceTrack = $0 })) { track in
+            TrackSourceView(track: track).environment(appModel)
+        }
+    }
+}
+
+@MainActor
+private struct PlayerDockModifier: ViewModifier {
+    @Environment(AppModel.self) private var appModel
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if appModel.player.currentTrack != nil {
+                MiniPlayerView()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar)
+            }
+        }
     }
 }

@@ -121,7 +121,7 @@ struct SearchView: View {
             .padding(.vertical, 4)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, 16)
-            .padding(.bottom, appModel.player.currentTrack != nil ? 102 : 24)
+            .padding(.bottom, 24)
         }
     }
 

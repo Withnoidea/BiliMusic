@@ -155,7 +155,7 @@ struct QRLoginView: View {
                         .accessibilityIdentifier("qrLoginCode")
                 }
                 Label(
-                    auth.state == .scanned ? "已扫码，请在手机上确认登录" : "请使用哔哩哔哩手机客户端扫码登录",
+                    auth.state == .scanned ? "已扫码，请在扫码设备上确认登录" : "请用另一台设备上的哔哩哔哩 App 扫码",
                     systemImage: auth.state == .scanned ? "checkmark.circle.fill" : "qrcode.viewfinder"
                 )
                 .font(.subheadline.weight(.medium))
