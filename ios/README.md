@@ -1,5 +1,11 @@
 # BiliMusic iOS
 
+## 2026-12-23 体验优化（Build 2）
+
+本轮已将资料库概览、显式歌曲菜单与音源详情、封面 / 歌词切换、多选下载及歌单审核落实为原生 SwiftUI。歌单先匹配到本机草稿，核对后由用户确认提交；关闭和进入后台保存草稿，重新打开恢复。下载补充 HTTP / 文件长度核对。实现范围与验证记录见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。
+
+本轮没有加入云端曲库同步、系统文件导入、备份恢复或音频转码。下方旧功能清单与历史基线中的“边匹配边写入”和 Build 1 描述，以本轮记录为准。提交 `d98a465` 的 [CI run 51258555146](https://github.com/Withnoidea/BiliMusic/actions/runs/51258555146) 已全流程通过（189 项单测、9 项 UI 测试、Release、IPA 校验）；新包已下载到 `ios/.artifacts/ios-51258555146/` 并再次校验。未签名包仍需个人签名安装，真机功能待验收。
+
 原生 Swift 6 + SwiftUI（iOS 17.0+、`@Observable`）的 B 站纯音频音乐播放器，无任何第三方依赖。界面与交互参考 Apple Music，业务规则（WBI 签名、音质选择、队列模式、歌词匹配与打分、下载状态机、错误文案）从桌面端 `src/`、`electron/` 移植。
 
 > 当前交付形态：**未签名 Release IPA**（`BiliMusic-unsigned.ipa`，Bundle ID `com.example.bilimusic` 为未注册占位），不能直接安装或上传 TestFlight，需要用户自行用爱思助手「个人签名 / IPA 签名」安装。详见下方「交付与安装」。

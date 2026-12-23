@@ -1,5 +1,7 @@
 # BiliMusic iOS 功能交接文档
 
+> **后续进展（2026-12-23）：本页以下为原交接快照。** 已实现原生体验优化并解决下述 CI 阻塞；应用提交 `d98a465`，run `51258555146` 全绿（189 项单测 + 9 项 UI 测试），已生成并在本地校验 `1.0.0 (2)` 未签名 IPA。交付路径 `ios/.artifacts/ios-51258555146/BiliMusic-unsigned.ipa`。大小、SHA256、变更范围及未验证项见 [IMPLEMENTATION.md](IMPLEMENTATION.md)。导入现为先暂存审核、再确认提交，和本文旧版边匹配边写入的描述不同。真机验收仍待进行。
+
 更新日期：2026-12-23
 分支：`codex/ios-mvp`
 当前 HEAD：`920b6d1`（已推送 `git@github.com:Withnoidea/BiliMusic.git`）

@@ -154,7 +154,7 @@ v1.4.0 引入的榜单发现、本地专辑封面补全与完整云听歌能力�
 
 <p align="center"><img src="./docs/screenshots/15-now-playing.png" alt="展开播放器：沉浸歌词、校准与逐行同步" width="95%" /></p>
 
-当前版本面向 Windows、macOS 和 Linux 桌面端。后续移动端规划面向 Android 与 iOS；本仓库目前不包含移动端客户端。
+桌面版面向 Windows、macOS 和 Linux。仓库现包含原生 SwiftUI iPhone 客户端，开发与未签名 IPA 交付说明见 [iOS README](ios/README.md)；移动版验证状态以对应 CI 与真机记录为准。
 
 ---
 

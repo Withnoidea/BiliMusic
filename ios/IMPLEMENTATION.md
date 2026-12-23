@@ -27,5 +27,25 @@
 
 - Windows 工具脚本 46 项单测已通过，静态 diff 检查通过。
 - 新增审核数据往返 / 选择规则与下载长度回归测试，并更新 UI 路径断言。
-- Swift 编译、完整单元 / UI 测试、Release 与 IPA 校验以本次对应提交的 macOS CI 结果为准，交付时补充。
+- Swift 编译、189 项单元测试、9 项 UI 测试、Release 真机构建、IPA 打包与校验均通过。
+- 成功提交：`d98a4659b59ddb8292175b16271c2e97f7741b63`；CI run `51258555146`；Xcode 16.4（16F6）。
+- 本地重新运行 `verify_ipa.py` 通过，包含 Info.plist、设备平台 / arm64、包结构、权限和校验侧文件。
 - 真机播放、锁屏、后台、音源兼容、VoiceOver 和个人签名安装仍需设备验收。
+
+## IPA 交付
+
+- 路径：`ios/.artifacts/ios-51258555146/BiliMusic-unsigned.ipa`
+- 版本：`1.0.0 (2)`；Bundle ID：`com.example.bilimusic`；未签名设备包。
+- 大小：`3,051,678` 字节。
+- SHA256：`5bf078fa5ef0e33d0f1a4d5f4fbb3c7529cfafb4384489fc2e108b0cdb952a8d`。
+- 打包时间：`2026-12-23T06:02:54Z`。
+- 构建：[run 51258555146](https://github.com/Withnoidea/BiliMusic/actions/runs/51258555146)。
+- 同目录保留 `BUILD_INFO.txt` 与 `.sha256`；IPA 与日志 / 构建产物不提交 Git。
+
+需要用户使用个人签名后安装。保持原有签名账号和实际 Bundle ID，优先覆盖升级；不把本轮 CI 通过等同于设备验收。
+
+## 本次解决的 CI 问题
+
+推荐上限用例的 URLProtocol 处理闭包缺少 `@Sendable`，在跨线程调用时可能携带测试 MainActor 隔离；修正后该用例连续通过。后续一次运行出现 AuthService 三次网络错误测试等待超时，保持三次请求与最终失败断言，调整为跨线程安全桩及 10 秒有界等待，并确保退出测试时停止轮询。
+
+`.artifacts` 为隐藏目录，上传配置缺少 `include-hidden-files`，导致原先产物被漏掉；现已启用，失败诊断包与成功 IPA 均实际上传成功。
