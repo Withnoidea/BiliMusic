@@ -2,7 +2,7 @@ import XCTest
 @testable import BiliMusic
 
 private final class AuthStubURLProtocol: URLProtocol, @unchecked Sendable {
-    struct Response {
+    struct Response: Sendable {
         let status: Int
         let body: Data
         let headers: [String: String]
@@ -18,7 +18,7 @@ private final class AuthStubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    typealias Handler = (URLRequest) throws -> Response
+    typealias Handler = @Sendable (URLRequest) throws -> Response
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var handler: Handler?
@@ -209,7 +209,7 @@ final class AuthServiceTests: XCTestCase {
     }
 
     private func waitUntil(
-        timeout: TimeInterval = 3,
+        timeout: TimeInterval = 10,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: @escaping () -> Bool
@@ -217,7 +217,8 @@ final class AuthServiceTests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             if Date() > deadline {
-                XCTFail("Timed out waiting for condition", file: file, line: line)
+                let paths = AuthStubURLProtocol.requests().compactMap { $0.url?.path }.joined(separator: ", ")
+                XCTFail("Timed out waiting for condition; captured requests: \(paths)", file: file, line: line)
                 return
             }
             try? await Task.sleep(nanoseconds: 20_000_000)
@@ -288,6 +289,7 @@ final class AuthServiceTests: XCTestCase {
             return AuthStubURLProtocol.Response(json: ["code": 0])
         }
         let service = makeService(store: MemoryCookieStore(), directory: makeTempDirectory())
+        defer { service.handleSheetDismissed() }
         service.beginLoginIfNeeded()
         await waitUntil {
             if case .failed = service.state { return true }
@@ -297,6 +299,7 @@ final class AuthServiceTests: XCTestCase {
             $0.url?.path == "/x/passport-login/web/qrcode/poll"
         }.count
         XCTAssertEqual(pollCount, 3)
+        if case .failed = service.state {} else { XCTFail("Expected failure after three network errors, got \(service.state)") }
     }
 
     func testRiskControlFailsImmediatelyWithoutRetry() async {

@@ -220,6 +220,9 @@ struct PlaylistImportView: View {
 
     private var targetDescription: String {
         if let name = viewModel.targetPlaylistName {
+            if viewModel.createsNewPlaylist, viewModel.playlists.count > 1 {
+                return "将 \(viewModel.playlists.count) 个歌单合并到新歌单：\(name)"
+            }
             return viewModel.createsNewPlaylist ? "将新建歌单：\(name)" : "导入到歌单：\(name)"
         }
         if let id = viewModel.targetPlaylistID,
