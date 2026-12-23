@@ -9,7 +9,7 @@ private enum DiscoverPaths {
 }
 
 private final class DiscoverStubURLProtocol: URLProtocol, @unchecked Sendable {
-    struct Response {
+    struct Response: Sendable {
         let status: Int
         let body: Data
         let headers: [String: String]
@@ -25,7 +25,8 @@ private final class DiscoverStubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    typealias Handler = (URLRequest) -> Response
+    // URLProtocol invokes this on its loading thread, never the test's MainActor.
+    typealias Handler = @Sendable (URLRequest) -> Response
 
     private static let lock = NSLock()
     nonisolated(unsafe) private static var handler: Handler?
