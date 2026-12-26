@@ -1,18 +1,9 @@
 name: Build Multi-Platform
-
-# 三平台 × 多架构打包 + 自动更新元数据发布。
-# 每个 OS 一个 job，单次 electron-builder 调用构建该 OS 全部架构 —— 这样每个 OS 只产出
-# 一个含多架构 files 数组的 latest*.yml（electron-updater 按运行架构自选），避免多 job 覆盖。
-# Linux job 额外产出平台无关的 OTA 渲染包（renderer-<v>.asar + ota.json）供渲染热补丁下发。
-# 触发：推送 v* tag，或手动运行（workflow_dispatch，仅构建产物、不发布）。
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -22,12 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            args: --win --x64 --ia32 --arm64
-          - os: macos-latest
+          - os: macos-15-intel
             args: --mac --x64 --arm64
-          - os: ubuntu-latest
-            args: --linux --x64 --arm64
 
     steps:
       - name: Checkout
@@ -52,10 +39,6 @@ jobs:
           # CI 无签名证书：跳过 macOS 自动签名，产出未签名包
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Build OTA renderer bundle (Linux only, 平台无关只产一次)
-        if: matrix.os == 'ubuntu-latest'
-        run: node scripts/build-ota.mjs
-
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -72,26 +55,3 @@ jobs:
             release/ota/renderer-*.asar
           if-no-files-found: ignore
           retention-days: 14
-
-  release:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    steps:
-      - name: Download packaged artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-assets
-          merge-multiple: true
-
-      - name: Publish release assets
-        # latest*.yml + 安装包 + blockmap + ota.json + renderer-<v>.asar 一并发布；
-        # 发布为正式 release（非 draft），electron-updater 与 OTA manifest 方能从 latest 拉取
-        uses: softprops/action-gh-release@v2
-        with:
-          name: BiliMusic ${{ github.ref_name }}
-          tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
-          files: release-assets/**
