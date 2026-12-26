@@ -10,6 +10,14 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'macOS 构建机（默认机器排队时可选 Intel）'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: write
@@ -24,7 +32,7 @@ jobs:
         include:
           - os: windows-latest
             args: --win --x64 --ia32 --arm64
-          - os: macos-latest
+          - os: ${{ inputs.macos_runner || 'macos-latest' }}
             args: --mac --x64 --arm64
           - os: ubuntu-latest
             args: --linux --x64 --arm64
@@ -66,7 +74,7 @@ jobs:
             release/*.zip
             release/*.AppImage
             release/*.deb
-            release/*.yml
+            release/latest*.yml
             release/*.blockmap
             release/ota/ota.json
             release/ota/renderer-*.asar
@@ -77,7 +85,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Download packaged artifacts
         uses: actions/download-artifact@v4

@@ -18,6 +18,8 @@
 4. 若手动发布，把安装包、对应的 `latest*.yml`、blockmap、`ota.json` 和 `renderer-<版本>.asar` 全部上传到同一个正式 Release 的附件根目录。不要只上传源代码 zip 或把 OTA 附件藏在子目录中。
 5. 发布为非 draft、非 prerelease，版本使用 `v主版本.次版本.修订号`。检查 `latest/download/ota.json`、`latest.yml` 和清单中安装包地址可访问。
 
+若默认 macOS 构建机长时间排队，可在 Actions 的 Build Multi-Platform 中选择 Run workflow，在 `master` 上将 `macos_runner` 设为 `macos-15-intel`。手动构建仍生成三个平台的产物，不自动发布。补发已有标签时，先确认构建提交与标签的应用源码、依赖和打包配置一致，再按第 4 步合并产物。只上传 `latest*.yml` 更新清单，排除 `builder-debug.yml`。
+
 ## 客户端行为
 
 - 检测到更高的外壳版本时优先升级整包，避免只热更界面而遗漏扫码、窗口等主进程修复。
