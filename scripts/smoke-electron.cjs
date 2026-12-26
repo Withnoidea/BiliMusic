@@ -17,7 +17,9 @@ const profile = fs.mkdtempSync(path.join(output, 'profile-'))
 app.setPath('appData', profile)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 const silent = fs.readFileSync(path.join(root, 'tests/fixtures/silence.m4a'))
+const audioCdn = require('./fixtures/audio-cdn.cjs')()
 let playRequests = 0, dataSource = false, failures = [], apiRequests = [], qrScanned = false
+let failLookup = false
 let qrMode = 'expired', qrGenerated = 0, qrUpstreamPolls = 0, qrCookieHeaderEntries = 0
 const qrPollsPerKey = new Map()
 // Real Chromium HTTP response, not a JS Response mock: Electron coalesces these headers.
@@ -75,12 +77,19 @@ app.whenReady().then(() => {
     assert.equal(options.credentials, 'include', 'authenticated API requests include cookies')
     const url = new URL(input)
     apiRequests.push(url.pathname + url.search)
+    if (failLookup && url.pathname.endsWith('/view') && url.searchParams.get('bvid') === 'BVqueue1') {
+      return Response.json({ code: -503, message: 'temporary failure' })
+    }
     let data = {}
     if (url.pathname.endsWith('/nav')) data = { isLogin: qrScanned, mid: qrScanned ? 123 : 0, uname: qrScanned ? 'QA Listener' : '', face: qrScanned ? cover : '', wbi_img: { img_url: 'https://i.test/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://i.test/abcdefghijklmnopqrstuvwxyz012345.png' } }
     else if (url.pathname.endsWith('/view')) data = { bvid: track.bvid, aid: 1, cid: 1, title: track.title, owner: { name: track.artist }, pic: cover, duration: 25 }
     else if (url.pathname.endsWith('/playurl')) {
       playRequests++
-      data = { dash: { audio: [{ id: 30280, bandwidth: 64000, baseUrl: dataSource ? 'https://test.bilivideo.com/refreshed.m4a' : 'https://test.bilivideo.com/silent.m4a', mimeType: 'audio/mp4' }] } }
+      const cdn = 'https://test.bilivideo.com'
+      data = { dash: { audio: dataSource ? [
+        { id: 30280, bandwidth: 192000, baseUrl: cdn + '/blocked', backupUrl: [cdn + '/unavailable'], mimeType: 'audio/mp4' },
+        { id: 30216, bandwidth: 64000, baseUrl: cdn + '/refreshed.m4a', mimeType: 'audio/mp4' },
+      ] : [{ id: 30280, bandwidth: 192000, baseUrl: cdn + '/redirect', mimeType: 'audio/mp4' }] } }
     } else if (url.pathname.endsWith('/generate')) data = { url: 'https://passport.bilibili.com/test', qrcode_key: 'qa-key-' + (++qrGenerated) }
     else if (url.pathname.endsWith('/poll')) {
       await loginServerReady
@@ -135,8 +144,8 @@ async function run() {
   const skippedChecks = unavailableHotkeys.length ? ['global media hotkeys: already occupied by another app (' + unavailableHotkeys.join(', ') + ')'] : []
   assert.equal(await js('"getCookies" in window.electronAPI.biliApi'), false)
   await js(`localStorage.setItem('bilimusic_favorites', ${JSON.stringify(JSON.stringify([track]))}); location.hash='/favorites';`)
-  await waitFor(() => js(`!!document.querySelector('[title="下载到本地"]')`), 'favorite row')
-  await js(`document.querySelector('[title="下载到本地"]').click()`)
+  await waitFor(() => js(`!!document.querySelector('[aria-label="下载到本地"]')`), 'favorite row')
+  await js(`document.querySelector('[aria-label="下载到本地"]').click()`)
   await waitFor(() => js('JSON.parse(localStorage.getItem("bilimusic_downloaded_tracks") || "[]").length === 1'), 'download completed')
   const downloaded = await js('JSON.parse(localStorage.getItem("bilimusic_downloaded_tracks"))[0]')
   assert.ok(downloaded.localFilename.endsWith('.mp3'))
@@ -189,10 +198,16 @@ async function run() {
   }
   // Simulate a CDN/network failure after a seek; the player must resolve a fresh source and preserve position.
   const beforeRefresh = playRequests
+  const { requests } = await audioCdn
+  const beforeFallback = requests.length
   dataSource = true
   await js(`window.__audioElements.at(-1).currentTime=8; window.__audioElements.at(-1).dispatchEvent(new Event('error'));`)
   await waitFor(() => playRequests > beforeRefresh, 'silent source refresh')
   await waitFor(() => js('window.__audioElements.at(-1).src.startsWith("bilimusic-stream://remote/") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime >= 8'), 'resumed playback at saved position')
+  await waitFor(() => js('document.querySelector(".player-quality")?.textContent.includes("64 kbps")'), 'fallback quality shown')
+  assert.deepEqual(requests.slice(beforeFallback, beforeFallback + 3).map(r => r.path), ['/blocked', '/unavailable', '/refreshed.m4a'])
+  assert.equal(playRequests, beforeRefresh + 1, 'fallback uses the same resolved metadata')
+  dataSource = false
   const localFolder = path.join(profile, "osos's favourite")
   fs.mkdirSync(localFolder)
   fs.copyFileSync(path.join(root, 'tests/fixtures/silence.m4a'), path.join(localFolder, 'Local playback.m4a'))
@@ -242,24 +257,44 @@ async function run() {
   await sleep(300)
   fs.writeFileSync(path.join(output, 'recommend-durations.png'), (await win.webContents.capturePage()).toPNG())
 
-  assert.ok(await js('[...document.querySelectorAll(".player-bar button")].every(button => button.title && /[\\u4e00-\\u9fff]/.test(button.title))'))
-  await js(`document.querySelector('[title="顺序播放（播完停止）"]').click()`)
-  await waitFor(() => js('document.body.textContent.includes("已切换为：列表循环")'), 'repeat mode toast')
-  await js(`document.querySelector('[title="列表循环"]').click()`)
-  assert.equal(await js(`document.querySelector('[title="单曲循环"]').textContent`), '1')
-  await js(`document.querySelector('[title="单曲循环"]').click()`)
-  assert.equal(await js(`document.querySelector('[title="顺序播放（播完停止）"]').textContent`), '')
-  await js(`document.querySelector('[title="打开桌面歌词"]').click()`)
-  await waitFor(() => js(`!!document.querySelector('[title="关闭桌面歌词"]')`), 'desktop lyrics toggled')
-  await js(`document.querySelector('[title="关闭桌面歌词"]').click()`)
+  await js('document.querySelector(".player-bar__metadata").focus()')
+  await waitFor(() => js('document.querySelector(".app-tooltip")?.textContent === "查看歌词"'), 'metadata tooltip')
+  assert.ok(await js('[...document.querySelectorAll(".player-bar button:not(.player-bar__metadata)")].every(button => /[一-龥]/.test(button.getAttribute("aria-label")))'))
+  const changeMode = async (current, next) => {
+    await js(`document.querySelector('.player-bar [aria-label="${current}"]').click()`)
+    await waitFor(() => js(`!!document.querySelector('.player-bar [aria-label="${next}"]') && document.body.textContent.includes('已切换为：${next}')`), 'play mode ' + next)
+  }
+  await changeMode('顺序播放', '列表循环')
+  await changeMode('列表循环', '单曲循环')
+  assert.ok(await js(`!!document.querySelector('[aria-label="单曲循环"] svg.lucide-repeat-1')`))
+  await changeMode('单曲循环', '随机播放')
+  await changeMode('随机播放', '顺序播放')
+  await js(`document.querySelector('[aria-label="打开桌面歌词"]').click()`)
+  await waitFor(() => js(`!!document.querySelector('[aria-label="关闭桌面歌词"]')`), 'desktop lyrics toggled')
+  await js(`document.querySelector('[aria-label="关闭桌面歌词"]').click()`)
 
   const playlistTracks = Array.from({ length: 5 }, (_, i) => ({ ...track, id: 'BVqueue' + i, bvid: 'BVqueue' + i, title: '队列歌曲 ' + i }))
+  playlistTracks[1].duration = 2528
   await js(`localStorage.setItem('bilimusic_favorites', ${JSON.stringify(JSON.stringify(playlistTracks))}); location.hash='/favorites'`)
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 5'), 'full favorite list')
   await js('document.querySelectorAll(".am-track-row")[2].click()')
   const state = () => js('JSON.parse(localStorage.getItem("bilimusic_player_state"))')
   await waitFor(async () => (await state()).currentTrack.id === 'BVqueue2', 'clicked favorite selected')
   assert.equal((await state()).queue.length, 5)
+  await waitFor(() => js('!window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime > 0'), 'previous song started')
+  failLookup = true
+  await js('document.querySelectorAll(".am-track-row")[1].click()')
+  await waitFor(() => js('document.body.textContent.includes("暂时无法播放")'), 'lookup failure toast')
+  assert.equal((await state()).duration, 2528, 'failed track keeps its own duration')
+  assert.ok(await js('document.querySelector(".player-bar").textContent.includes("-42:08")'))
+  assert.ok(await js('!window.__audioElements.at(-1).getAttribute("src")'), 'previous source discarded')
+  failLookup = false
+  const beforeRetry = playRequests
+  await js(`document.querySelector('.player-bar [aria-label="播放"]').click()`)
+  await waitFor(() => playRequests > beforeRetry && js('window.__audioElements.at(-1).src.startsWith("bilimusic-stream://remote/") && !window.__audioElements.at(-1).paused && window.__audioElements.at(-1).currentTime >= 1'), 'retry plays remote audio past 0:00')
+  assert.equal((await state()).currentTrack.id, 'BVqueue1')
+  await js('document.querySelectorAll(".am-track-row")[2].click()')
+  await waitFor(async () => (await state()).currentTrack.id === 'BVqueue2', 'back to favorite')
   await js(`document.querySelector('[aria-label="下一首"]').click()`)
   await waitFor(async () => (await state()).currentTrack.id === 'BVqueue3', 'sequential next')
   await js(`document.querySelector('[aria-label="上一首"]').click()`)
@@ -269,22 +304,22 @@ async function run() {
   await js(`window.__audioElements.at(-1).dispatchEvent(new Event('ended'))`)
   await waitFor(() => js('window.__audioElements.at(-1).paused'), 'sequential natural end stops')
   assert.equal((await state()).currentTrack.id, 'BVqueue4')
-  await js(`document.querySelector('[title="顺序播放（播完停止）"]').click(); window.__audioElements.at(-1).dispatchEvent(new Event('ended'))`)
+  await js(`document.querySelector('[aria-label="顺序播放"]').click(); window.__audioElements.at(-1).dispatchEvent(new Event('ended'))`)
   // Wait for the mode state render before firing a new end event.
   await sleep(100)
   await js(`window.__audioElements.at(-1).dispatchEvent(new Event('ended'))`)
   await waitFor(async () => (await state()).currentTrack.id === 'BVqueue0', 'list natural end wraps')
   await waitFor(() => js('!window.__audioElements.at(-1).paused'), 'wrapped song playing')
-  await js(`document.querySelector('[title="列表循环"]').click()`)
+  await js(`document.querySelector('[aria-label="列表循环"]').click()`)
   await sleep(100)
   const beforeRepeat = playRequests
   await js(`window.__audioElements.at(-1).currentTime=10; window.__audioElements.at(-1).dispatchEvent(new Event('ended'))`)
   await waitFor(() => js('window.__audioElements.at(-1).currentTime < 2 && !window.__audioElements.at(-1).paused'), 'single repeat restarts current audio')
   assert.equal((await state()).currentTrack.id, 'BVqueue0')
   assert.equal(playRequests, beforeRepeat, 'single repeat must not resolve another track')
-  await js(`document.querySelector('[title="单曲循环"]').click(); document.querySelectorAll('.am-track-row')[2].click()`)
+  await changeMode('单曲循环', '随机播放')
+  await js('document.querySelectorAll(".am-track-row")[2].click()')
   await waitFor(async () => (await state()).currentTrack.id === 'BVqueue2', 'restore favorite for shuffle')
-  await js(`document.querySelector('[title$="随机播放"]').click()`)
   const visited = [(await state()).currentTrack.id]
   for (let i = 0; i < 4; i++) {
     const previous = visited.at(-1)
@@ -295,7 +330,7 @@ async function run() {
   assert.equal(new Set(visited).size, 5, 'shuffle must visit every song without repetition')
   await js(`document.querySelector('[aria-label="上一首"]').click()`)
   await waitFor(async () => (await state()).currentTrack.id === visited[3], 'shuffle previous follows history')
-  await js(`document.querySelector('[title$="随机播放"]').click()`)
+  await changeMode('随机播放', '顺序播放')
   const playlist = { id: 'qa-list', name: 'QA 完整歌单', tracks: playlistTracks, createdAt: new Date().toISOString() }
   await js(`localStorage.setItem('bilimusic_playlists', ${JSON.stringify(JSON.stringify([playlist]))}); location.hash='/playlists/qa-list'`)
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 5'), 'playlist detail')
@@ -409,8 +444,8 @@ async function run() {
   const box = lyrics.getBounds()
   assert.ok(box.x + box.width <= area.x + area.width)
   assert.equal(await lyricJS('getComputedStyle(document.getElementById("line")).textOverflow'), 'ellipsis')
-  assert.equal(await lyricJS('getComputedStyle(document.getElementById("dragBar")).pointerEvents'), 'none')
-  assert.equal(await lyricJS('getComputedStyle(document.getElementById("nextLine")).color'), 'rgb(255, 55, 95)')
+  assert.equal(await lyricJS('getComputedStyle(document.getElementById("frame")).pointerEvents'), 'auto')
+  assert.equal(await lyricJS('getComputedStyle(document.getElementById("nextLine")).color'), 'rgba(186, 213, 255, 0.94)')
   fs.writeFileSync(path.join(output, 'lyrics-long.png'), (await lyrics.webContents.capturePage()).toPNG())
   // Simulate native DIP cursor movements without moving the user's real cursor.
   const originalCursor = screen.getCursorScreenPoint
@@ -437,18 +472,19 @@ async function run() {
   screen.getCursorScreenPoint = originalCursor
   // A captured pointer released outside the handle, cancellation, or blur must stop the renderer.
   lyrics.setPosition(area.x + 40, area.y + 40)
+  const dragPoint = await lyricJS('(() => { const rect = document.getElementById("frame").getBoundingClientRect(); return { x: Math.round(rect.left + 25), y: Math.round(rect.top + rect.height / 2) } })()')
   for (const event of ['pointercancel', 'blur', 'mouseup', 'pointerup']) {
-    lyrics.webContents.sendInputEvent({ type: 'mouseDown', x: 60, y: 22, button: 'left', clickCount: 1 })
+    lyrics.webContents.sendInputEvent({ type: 'mouseDown', ...dragPoint, button: 'left', clickCount: 1 })
     await waitFor(() => lyricJS('document.body.classList.contains("dragging")'), 'pointer drag begins')
     await lyricJS(`window.dispatchEvent(new Event('${event}'))`)
     await waitFor(() => lyricJS('!document.body.classList.contains("dragging")'), event + ' cancels drag')
-    lyrics.webContents.sendInputEvent({ type: 'mouseUp', x: 60, y: 22, button: 'left', clickCount: 1 })
+    lyrics.webContents.sendInputEvent({ type: 'mouseUp', ...dragPoint, button: 'left', clickCount: 1 })
   }
   await js('window.electronAPI.desktopLyrics.setState({visible:false})')
   assert.equal(failures.length, 0, failures.join('\n'))
   fs.writeFileSync(path.join(output, 'smoke-error.txt'), '')
   const testedAsarSha256 = packaged ? require('node:crypto').createHash('sha256').update(require('original-fs').readFileSync(path.join(root, releaseDir, 'win-unpacked/resources/app.asar'))).digest('hex') : null
-  fs.writeFileSync(path.join(output, 'smoke-result.json'), JSON.stringify({ passed: true, releaseDir, appVersion: app.getVersion(), testedAt: new Date().toISOString(), testedAsarSha256, packaged, skippedChecks, updateRequests, externalUrls, qrUpstreamPolls, qrCookieHeaderEntries, checks: ['delete populated/empty playlist then native mouse navigation on all nine pages', 'missing route and externally deleted playlist settle without render loop', 'fork-only update endpoints and about/release links', 'no-release message, network failure retry and manual download without OTA', 'music-only discovery and three disjoint refresh batches', 'all PlayerBar Chinese titles, repeat badge/toast and desktop lyrics toggle', 'clean mixed recommendations and non-repeating refresh', 'full favorites and playlist queues', 'sequential next/previous', 'shuffle full coverage and history', 'QR real HTTP merged headers, double-store persistence and immediate profile refresh', 'confirmed QR flush failure retries without upstream re-poll or false expiry', 'genuine server expiry still works', 'idle lyric preview and long-line ellipsis', 'four-edge lyric clamp, no incremental drift, blur/cancel/global release recovery', 'production debug switch closed', 'no credential bridge', '320kbps MP3 export with title, artist, album and cover', 'verified downloaded playback without playUrl', 'selected-folder local playback with spaces and apostrophe', '720px responsive layout and metadata legibility', 'all three global media shortcuts registered', 'error refresh and position recovery', 'path boundary rejection', 'authorized folder selection and opening', '680px minimum layout', 'hidden-window playback controls', 'keyboard slider tooltip', 'all windows sandboxed and isolated', 'no renderer console errors'].filter(check => !unavailableHotkeys.length || check !== 'all three global media shortcuts registered'), playRequests, viewport: overflow }, null, 2))
+  fs.writeFileSync(path.join(output, 'smoke-result.json'), JSON.stringify({ passed: true, releaseDir, appVersion: app.getVersion(), testedAt: new Date().toISOString(), testedAsarSha256, packaged, skippedChecks, updateRequests, externalUrls, qrUpstreamPolls, qrCookieHeaderEntries, checks: ['delete populated/empty playlist then native mouse navigation on all nine pages', 'missing route and externally deleted playlist settle without render loop', 'fork-only update endpoints and about/release links', 'no-release message, network failure retry and manual download without OTA', 'music-only discovery and three disjoint refresh batches', 'Chinese player labels, tooltip, playback mode cycle and desktop lyrics toggle', 'clean mixed recommendations and non-repeating refresh', 'full favorites and playlist queues', 'sequential next/previous', 'shuffle full coverage and history', 'QR real HTTP merged headers, double-store persistence and immediate profile refresh', 'confirmed QR flush failure retries without upstream re-poll or false expiry', 'genuine server expiry still works', 'idle lyric preview and long-line ellipsis', 'four-edge lyric clamp, no incremental drift, blur/cancel/global release recovery', 'production debug switch closed', 'no credential bridge', '320kbps MP3 export with title, artist, album and cover', 'verified downloaded playback without playUrl', 'selected-folder local playback with spaces and apostrophe', '720px responsive layout and metadata legibility', 'all three global media shortcuts registered', 'redirect and mirror failure, lower bitrate and position recovery', 'duration and manual retry after failed lookup', 'path boundary rejection', 'authorized folder selection and opening', '680px minimum layout', 'hidden-window playback controls', 'keyboard slider tooltip', 'all windows sandboxed and isolated', 'no renderer console errors'].filter(check => !unavailableHotkeys.length || check !== 'all three global media shortcuts registered'), playRequests, viewport: overflow }, null, 2))
   console.log('SMOKE PASS', JSON.stringify({ playRequests, viewport: overflow }))
   if (!process.argv.includes('--interactive')) app.exit(0)
 }

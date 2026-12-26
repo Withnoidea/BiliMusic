@@ -19,6 +19,7 @@ const source = fs.readFileSync(path.join(root, 'tests/fixtures/silence.m4a'))
 const flac = path.join(profile, 'quality.flac')
 assert.equal(spawnSync(require('ffmpeg-static'), ['-y', '-hide_banner', '-loglevel', 'error', '-i', path.join(root, 'tests/fixtures/silence.m4a'), flac], { windowsHide: true }).status, 0)
 const audioRequests = [], searchRequests = [], errors = []
+void require('./fixtures/audio-cdn.cjs')({ flac, onRequest: url => audioRequests.push(url) })
 let selectedFolders = []
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: selectedFolders })
 const originalFetch = net.fetch.bind(net)
@@ -63,18 +64,26 @@ async function run() {
   const setInput = async (selector, value) => { await js(`(() => {const input=document.querySelector(${JSON.stringify(selector)}); const proto=input instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event(input instanceof HTMLSelectElement?'change':'input',{bubbles:true}));})()`); await sleep(35) }
   const click = text => js(`(() => { const button=[...document.querySelectorAll('button')].find(item=>item.textContent.trim()===${JSON.stringify(text)}); if(!button)throw new Error('Missing button: '+${JSON.stringify(text)}); button.click(); })()`)
   await waitFor(() => js('!!document.querySelector(".player-bar") && !!window.__qaAudio'), 'instrumented renderer')
-  await js('location.hash="/settings"')
-  await waitFor(() => js('!!document.querySelector("#appearance select")'), 'settings')
   const track = { id: 'BVquality', bvid: 'BVquality', title: 'Quality Fixture', artist: 'QA', duration: 25, videoUrl: '', coverUrl: '', playCount: 0, isLiked: true }
   await js(`localStorage.setItem('bilimusic_favorites',${JSON.stringify(JSON.stringify([track]))})`)
   for (const [quality, file] of [['标准', 'low.m4a'], ['高品质', 'high.m4a'], ['无损', 'lossless.flac']]) {
-    await js('location.hash="/settings"'); await waitFor(() => js('!!document.querySelector("#appearance select")'), 'quality control')
-    await setInput('#appearance select', quality)
+    await js('location.hash="/settings"')
+    await waitFor(() => js('!!document.querySelector("#appearance .select-menu__trigger")'), 'quality control')
+    await js('document.querySelector("#appearance .select-menu__trigger").click()')
+    await waitFor(() => js('!!document.querySelector("#appearance [role=option]")'), 'quality menu')
+    await js(`[...document.querySelectorAll('#appearance [role=option]')].find(item => item.textContent.trim() === ${JSON.stringify(quality)}).click()`)
+    await waitFor(() => js(`document.querySelector('#appearance .select-menu__value').textContent === ${JSON.stringify(quality)}`), 'quality selected')
     const before = audioRequests.length
     await js('location.hash="/favorites"'); await waitFor(() => js('!!document.querySelector(".am-track-row__cover button")'), 'favorite')
     await js('document.querySelector(".am-track-row__cover button").click()')
     await waitFor(() => audioRequests.slice(before).some(url => url.endsWith(file)), 'actual selected audio ' + quality)
-    await waitFor(() => js('window.__qaAudio.readyState>=3 && !window.__qaAudio.paused && window.__qaAudio.currentTime>0'), 'decoded audio ' + quality)
+    await waitFor(() => js('window.__qaAudio.readyState>=3 && !window.__qaAudio.paused && window.__qaAudio.currentTime>=1'), 'decoded audio ' + quality)
+    console.log('Decoded', quality, file, await js('window.__qaAudio.currentTime'))
+  }
+  if (process.argv.includes('--quality-only')) {
+    assert.deepEqual(errors, [])
+    console.log('AUDIO QUALITY PASS', app.getVersion())
+    return app.exit(0)
   }
   await js('location.hash="/settings"'); await waitFor(() => js('!!document.querySelector(".settings-search")'), 'settings search')
   for (const label of ['账号与数据', '歌词', '云同步', '外观与播放']) {

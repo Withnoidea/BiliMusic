@@ -6,6 +6,7 @@ const os = require('node:os')
 const vm = require('node:vm')
 const ts = require('typescript')
 const { readFileSync } = require('node:fs')
+const electronRequest = require('./fixtures/electronRequest.cjs')
 function load(file, mocks = {}) {
   const source = ts.transpileModule(readFileSync(path.resolve(file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
   const exports = {}
@@ -50,9 +51,15 @@ test('streaming download, range playback, integrity checks and bounded concurren
   let startSlowRequest
   const slowRequestStarted = new Promise(resolve => { startSlowRequest = resolve })
   const requests = []
-  const electron = { app: { getPath: () => root }, ipcMain: { handle: (name, callback) => handlers.set(name, callback) }, protocol: { handle: (name, callback) => protocols.set(name, callback) }, net: { fetch: async (url, options = {}) => {
+  const electron = { app: { getPath: () => root }, ipcMain: { handle: (name, callback) => handlers.set(name, callback) }, protocol: { handle: (name, callback) => protocols.set(name, callback) }, net: { request: electronRequest(async (url, options = {}) => {
     requests.push({ url, options })
     calls++
+    if (url.includes('/segment')) return new Response(body, { status: 206, headers: {
+      'content-range': 'bytes 0-' + (body.length - 1) + '/' + (body.length + 100), 'content-length': String(body.length),
+    } })
+    if (url.includes('/full-range')) return new Response(body, { status: 206, headers: {
+      'content-range': 'bytes 0-' + (body.length - 1) + '/' + body.length, 'content-type': 'audio/mp4',
+    } })
     if (url.includes('/redirect')) return new Response(null, { status: 302, headers: { location: 'https://evil.example/private' } })
     if (url.includes('/slow')) {
       startSlowRequest()
@@ -62,7 +69,7 @@ test('streaming download, range playback, integrity checks and bounded concurren
     await new Promise(resolve => setTimeout(resolve, 20))
     network--
     return new Response(body, { headers: { 'content-length': String(url.includes('/truncated') ? body.length + 2 : body.length), 'content-type': 'audio/mp4' } })
-  } } }
+  }) } }
   const security = load('electron/security.ts', { electron })
   load('electron/downloads.ts', { electron, './security': security, './transcode': load('electron/transcode.ts', { electron }) }).registerDownloadHandlers()
   const event = { ...trusted, sender: { isDestroyed: () => false, send: (_name, data) => progress.push(data) } }
@@ -95,12 +102,16 @@ test('streaming download, range playback, integrity checks and bounded concurren
   await fs.writeFile(result.filePath, Buffer.alloc(body.length, 8))
   assert.equal(await invoke('localAudio', 'track.m4a'), null, 'same-size corruption must be rejected')
   await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/truncated', 'partial.m4a'))
+  await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/segment', 'segment.m4a'), /未完整/)
   assert.equal((await fs.readdir(path.dirname(result.filePath))).some(name => name.endsWith('.part')), false)
   await assert.rejects(invoke('downloadAudio', 'https://test.bilivideo.com/redirect', 'redirect.m4a'))
-  const cancelled = invoke('downloadAudio', 'https://test.bilivideo.com/slow', 'cancelled.m4a')
+  const recovered = await invoke('downloadAudio', ['https://test.bilivideo.com/truncated', 'https://test.bilivideo.com/full-range'], 'recovered.m4a')
+  assert.deepEqual(await fs.readFile(recovered.filePath), body, 'a fresh download replaces the truncated partial file')
+  const cancelled = invoke('downloadAudio', ['https://test.bilivideo.com/slow', 'https://test.bilivideo.com/a'], 'cancelled.m4a')
   await slowRequestStarted
   assert.equal(await invoke('cancelDownloadAudio', 'cancelled.m4a'), true)
-  await assert.rejects(cancelled, /aborted/)
+  await assert.rejects(cancelled, /取消/)
+  assert.ok(requests.at(-1).url.endsWith('/slow'), 'cancelling stops the entire group of candidates')
   assert.equal(await invoke('cancelDownloadAudio', 'cancelled.m4a'), false)
   assert.equal((await fs.readdir(path.dirname(result.filePath))).some(name => name.includes('cancelled.m4a') || name.endsWith('.part')), false)
   await Promise.all([1,2,3,4,5].map(i => invoke('downloadAudio', 'https://test.bilivideo.com/a', `queue-${i}.m4a`)))
@@ -108,6 +119,113 @@ test('streaming download, range playback, integrity checks and bounded concurren
   assert.equal(await invoke('localAudio', 'missing.m4a'), null)
   assert.ok(root.startsWith(path.join(os.tmpdir(), 'bilimusic-download-')))
   await fs.rm(root, { recursive: true })
+})
+
+test('audio redirects and CDN failover preserve ranges without sharing credentials or disclosing signed URLs', async () => {
+  const handlers = new Map(), protocols = new Map(), requests = [], diagnostics = []
+  const host = 'https://test.bilivideo.com'
+  const electron = {
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+    protocol: { handle: (name, fn) => protocols.set(name, fn) },
+    net: { request: electronRequest(async (url, options) => {
+      const uri = new URL(url)
+      requests.push(options)
+      if (uri.pathname === '/blocked') return new Response(null, { status: 302, headers: { location: 'https://untrusted.example/private' } })
+      if (uri.pathname === '/offline') throw new Error('network error: ' + url)
+      if (uri.pathname === '/forbidden') return new Response('blocked', { status: 403 })
+      if (uri.pathname === '/html') return new Response('invalid')
+      if (uri.pathname === '/loop') return new Response(null, { status: 301, headers: { location: '/loop' } })
+      if (uri.pathname === '/redirect') return new Response(null, { status: 302, headers: { location: 'http://backup.bilivideo.cn/audio' } })
+      return new Response(options.method === 'HEAD' ? null : Buffer.from([1, 2]), { status: 206, headers: {
+        'content-type': 'audio/mp4', 'content-range': 'bytes 1-2/100', 'content-length': '2', 'set-cookie': 'private', 'x-private': 'hidden',
+      } })
+    }) },
+  }
+  load('electron/downloads.ts', { electron, './playbackDiagnostics': { logPlaybackDiagnostic: e => diagnostics.push(e) } }).registerDownloadHandlers()
+  const stream = value => handlers.get('bili:streamAudio')(trusted, value)
+  const read = (url, method = 'GET') => protocols.get('bilimusic-stream')(new Request(url, { method, headers: { range: 'bytes=1-2' } }))
+  await assert.rejects(stream([]))
+  await assert.rejects(stream(Array(9).fill(host)))
+  await assert.rejects(stream(['https://evil.example/no']))
+  const url = await stream(['https://untrusted.example/ignored', host + '/blocked', host + '/blocked', host + '/offline?credential=secret', host + '/forbidden', host + '/html', host + '/redirect'])
+  const response = await read(url)
+  assert.equal(response.status, 206)
+  assert.equal(response.headers.get('content-range'), 'bytes 1-2/100')
+  assert.equal(response.headers.get('set-cookie'), null)
+  assert.equal(response.headers.get('x-private'), null)
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2])
+  assert.deepEqual(requests.map(req => req.url), [host + '/blocked', host + '/offline?credential=secret', host + '/forbidden', host + '/html', host + '/redirect', 'https://backup.bilivideo.cn/audio'])
+  for (const options of requests) {
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.useSessionCookies, false)
+    assert.equal(options.redirect, 'manual')
+    assert.equal(options.headers.Range, 'bytes=1-2')
+    assert.equal(options.headers.Referer, 'https://www.bilibili.com')
+  }
+  assert.deepEqual(diagnostics.map(e => [e.reason, e.status, e.attempt]), [['redirect-blocked', 302, 1], ['network', undefined, 2], ['http', 403, 3], ['invalid-content', 200, 4]])
+  assert.doesNotMatch(JSON.stringify(diagnostics), /secret|bilivideo|private/)
+  const head = await read(url, 'HEAD')
+  assert.equal(head.status, 206)
+  assert.equal(head.body, null)
+  assert.equal(requests.at(-1).method, 'HEAD')
+  assert.equal(requests.length, 8, 'later requests begin with the last working CDN')
+  assert.equal((await read(await stream(host + '/loop'))).status, 502)
+  assert.equal(diagnostics.at(-1).reason, 'redirect-limit')
+  assert.equal(requests.length, 13)
+})
+
+test('Electron closing the writable request before a redirect or response still allows playback and downloads', async () => {
+  const host = 'https://test.bilivideo.com'
+  const route = electronRequest(async url => url === host + '/redirect'
+    ? new Response(null, { status: 302, headers: { location: host + '/audio' } })
+    : new Response(new Uint8Array([1, 2, 3])))
+  const request = options => {
+    const req = route(options)
+    const end = req.end
+    req.end = () => {
+      req.emit('finish')
+      req.emit('close')
+      return end()
+    }
+    return req
+  }
+  const { withAudioSource } = load('electron/audioTransport.ts', {
+    electron: { net: { request } }, './playbackDiagnostics': { logPlaybackDiagnostic() {} },
+  })
+  for (const stage of ['stream', 'download']) {
+    const options = { stage, signal: new AbortController().signal }
+    const result = await withAudioSource([host + '/redirect'], options, res => res.arrayBuffer())
+    assert.deepEqual([...new Uint8Array(result)], [1, 2, 3])
+  }
+})
+
+test('empty, stalled and interrupted sources release their requests and fall through before playback starts', async () => {
+  const diagnostics = [], aborted = []
+  const electron = { net: { request: electronRequest(async (url, options) => {
+    options.signal.addEventListener('abort', () => aborted.push(url))
+    if (url === 'empty') return new Response(null)
+    if (url === 'stalled') return new Response(new ReadableStream({ start() {} }))
+    if (url === 'interrupted') return new Response(new ReadableStream({ start(controller) { controller.error(new Error('interrupted')) } }))
+    if (url === 'abort') return new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array([1])) } }))
+    return new Response(new Uint8Array([1, 2]))
+  }) } }
+  const { withAudioSource } = load('electron/audioTransport.ts', {
+    electron, './playbackDiagnostics': { logPlaybackDiagnostic: e => diagnostics.push(e) },
+    globals: { setTimeout: fn => setTimeout(fn, 30) },
+  })
+  const controller = new AbortController()
+  const options = { stage: 'stream', signal: controller.signal }
+  const result = await withAudioSource(['empty', 'stalled', 'interrupted', 'working'], options, async res => res.arrayBuffer())
+  assert.deepEqual([...new Uint8Array(result)], [1, 2])
+  assert.deepEqual(diagnostics.map(e => e.reason), ['invalid-content', 'timeout', 'network'])
+  assert.deepEqual(aborted, ['empty', 'stalled', 'interrupted'])
+  const pending = await withAudioSource(['abort'], options, async res => res)
+  const reader = pending.body.getReader()
+  await reader.read()
+  const read = reader.read()
+  controller.abort()
+  await assert.rejects(read)
+  assert.equal(aborted.at(-1), 'abort')
 })
 
 test('login IPC strips credentials and rejects arbitrary endpoints', async () => {

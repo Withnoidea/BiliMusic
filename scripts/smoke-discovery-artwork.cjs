@@ -28,6 +28,7 @@ assert.equal(encode.status, 0, encode.stderr?.slice(-500))
 const originalAudio = fs.readdirSync(musicFolder).map(name => ({ name, sha256: createHash('sha256').update(fs.readFileSync(path.join(musicFolder, name))).digest('hex') }))
 const songs = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, name: '榜单歌曲 ' + i, ar: [{ name: '演唱者 ' + i }], al: { name: '专辑 ' + i, picUrl: icon }, dt: 200000 }))
 const apiCalls = [], errors = [], checks = []
+void require('./fixtures/audio-cdn.cjs')()
 let artworkRequests = 0, artworkOffline = false
 const originalFetch = net.fetch.bind(net)
 net.fetch = async (input, options) => {

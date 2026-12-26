@@ -1,10 +1,11 @@
-import { ipcMain, net, protocol } from 'electron'
+import { ipcMain, protocol } from 'electron'
 import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { assertTrustedSender, audioFile, downloadDirectory, validateAudioUrl } from './security'
+import { assertTrustedSender, audioFile, downloadDirectory } from './security'
+import { audioSources, AudioSourceError, withAudioSource } from './audioTransport'
 
 import { transcodeMp3, validateMetadata, type AudioMetadata } from './transcode'
 import { audioContentType } from './audioRange'
@@ -13,7 +14,7 @@ import { audioReceiptPath as receiptPath, writeAudioReceipt } from './audioRecei
 const activeFiles = new Set<string>()
 const activeDownloads = new Map<string, AbortController>()
 const tokens = new Map<string, { filename: string; directory: string; size: number }>()
-const streamTokens = new Map<string, string>()
+const streamTokens = new Map<string, string[]>()
 let active = 0
 const waiting: (() => void)[] = []
 async function acquire() { if (active >= 2) await new Promise<void>(resolve => waiting.push(resolve)); else active++ }
@@ -34,18 +35,18 @@ export function registerDownloadHandlers() {
     controller.abort()
     return true
   })
-  ipcMain.handle('bili:streamAudio', async (event, value: string) => {
+  ipcMain.handle('bili:streamAudio', async (event, value: string | string[]) => {
     assertTrustedSender(event)
-    const audioUrl = validateAudioUrl(value)
+    const sources = audioSources(value)
     const token = randomUUID()
     if (streamTokens.size >= 64) streamTokens.delete(streamTokens.keys().next().value!)
-    streamTokens.set(token, audioUrl)
+    streamTokens.set(token, sources)
     return 'bilimusic-stream://remote/' + token
   })
-  ipcMain.handle('bili:downloadAudio', async (event, url: string, filename: string, custom?: string, metadata?: AudioMetadata) => {
+  ipcMain.handle('bili:downloadAudio', async (event, url: string | string[], filename: string, custom?: string, metadata?: AudioMetadata) => {
     assertTrustedSender(event)
     const tags = validateMetadata(metadata)
-    validateAudioUrl(url)
+    const sources = audioSources(url)
     const file = await audioFile(filename, custom)
     if (activeFiles.has(file)) throw new Error('该音频正在下载')
     activeFiles.add(file)
@@ -54,44 +55,41 @@ export function registerDownloadHandlers() {
     await acquire()
     const temporary = file + '.' + randomUUID() + '.part'
     const converted = temporary + '.mp3'
-    let timeout = setTimeout(() => controller.abort(), 30000)
-    let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
-      // Validate every redirect, never forward authenticated session cookies to a CDN.
-      let response: Response | undefined
-      for (let hop = 0; hop < 5; hop++) {
-        response = await net.fetch(validateAudioUrl(url), { headers: { Referer: 'https://www.bilibili.com' }, credentials: 'omit', redirect: 'manual', signal: controller.signal })
-        if (![301, 302, 303, 307, 308].includes(response.status)) break
-        const next = response.headers.get('location')
-        await response.body?.cancel()
-        if (!next) throw new Error('音频源重定向无效')
-        url = new URL(next, url).href
-      }
-      if (!response?.ok || !response.body) throw new Error(`下载失败 (${response?.status || '网络异常'})`)
-      const type = response.headers.get('content-type') || ''
-      if (/text\/|json/.test(type)) throw new Error('音频源返回了无效内容')
-      const total = Number(response.headers.get('content-length') || 0)
-      handle = await fs.open(temporary, 'wx')
-      let received = 0, lastReport = 0
-      const reader = response.body.getReader()
-      while (true) {
-        const { value, done } = await reader.read()
-        if (controller.signal.aborted) throw new Error('下载已取消')
-        if (done) break
-        clearTimeout(timeout)
-        timeout = setTimeout(() => controller.abort(), 30000)
-        await handle.writeFile(value)
-        received += value.length
-        if (Date.now() - lastReport > 120) {
-          if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received, total, phase: 'downloading', percent: total ? Math.min(89, received / total * 90) : null })
-          lastReport = Date.now()
+      const { received, total } = await withAudioSource(sources, { stage: 'download', signal: controller.signal }, async response => {
+        const reader = response.body!.getReader()
+        const total = Number(response.headers.get('content-length') || 0)
+        let received = 0, lastReport = 0, timedOut = false
+        let handle: Awaited<ReturnType<typeof fs.open>> | undefined
+        try {
+          handle = await fs.open(temporary, 'wx')
+          while (true) {
+            const timeout = setTimeout(() => { timedOut = true; void reader.cancel().catch(() => {}) }, 30000)
+            const { value, done } = await reader.read().catch(() => { throw new AudioSourceError('network') }).finally(() => clearTimeout(timeout))
+            if (controller.signal.aborted) throw new Error('下载已取消')
+            if (timedOut) throw new AudioSourceError('timeout')
+            if (done) break
+            await handle.writeFile(value)
+            received += value.length
+            if (Date.now() - lastReport > 120) {
+              if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received, total, phase: 'downloading', percent: total ? Math.min(89, received / total * 90) : null })
+              lastReport = Date.now()
+            }
+          }
+          if (!received || (total && received !== total)) throw new AudioSourceError('truncated')
+          await handle.sync()
+          await handle.close()
+          return { received, total }
+        } catch (error) {
+          await reader.cancel().catch(() => {})
+          if (handle) {
+            await handle.close().catch(() => {})
+            await fs.unlink(temporary).catch(() => {})
+          }
+          throw error
         }
-      }
-      if (!received || (total && received !== total)) throw new Error('文件未完整下载，请重试')
+      })
       if (controller.signal.aborted) throw new Error('下载已取消')
-      await handle.sync()
-      await handle.close(); handle = undefined
-      clearTimeout(timeout)
       let output = temporary
       if (filename.endsWith('.mp3')) {
         if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received, total, percent: 90, phase: 'transcoding' })
@@ -109,9 +107,7 @@ export function registerDownloadHandlers() {
       if (!event.sender.isDestroyed()) event.sender.send('bili:downloadProgress', { filename, received: size, total: size, percent: 100, phase: 'completed' })
       return { filePath: file, size }
     } finally {
-      clearTimeout(timeout)
       controller.abort()
-      await handle?.close().catch(() => {})
       await fs.unlink(temporary).catch(() => {})
       await fs.unlink(converted).catch(() => {})
       activeFiles.delete(file)
@@ -165,32 +161,12 @@ export function registerDownloadHandlers() {
   })
   protocol.handle('bilimusic-stream', async request => {
     const url = new URL(request.url)
-    const audioUrl = url.hostname === 'remote' ? streamTokens.get(url.pathname.slice(1)) : undefined
-    if (!audioUrl || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 404 })
+    const sources = url.hostname === 'remote' ? streamTokens.get(url.pathname.slice(1)) : undefined
+    if (!sources || !['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 404 })
     const range = request.headers.get('range')
-    if (range && !/^bytes=\d*-\d*$/.test(range)) return new Response(null, { status: 416 })
+    if (range && !/^bytes=(?:\d+-\d*|-\d+)$/.test(range)) return new Response(null, { status: 416 })
     try {
-      let target = audioUrl
-      let response: Response | undefined
-      for (let hop = 0; hop < 5; hop++) {
-        response = await net.fetch(target, {
-          headers: { Accept: 'audio/*,*/*;q=0.8', Referer: 'https://www.bilibili.com', ...(range ? { Range: range } : {}) },
-          credentials: 'omit',
-          redirect: 'manual',
-        })
-        if (![301, 302, 303, 307, 308].includes(response.status)) break
-        const next = response.headers.get('location')
-        await response.body?.cancel()
-        if (!next) return new Response(null, { status: 502 })
-        target = validateAudioUrl(new URL(next, target).href)
-      }
-      if (!response || [301, 302, 303, 307, 308].includes(response.status)) return new Response(null, { status: 502 })
-      const headers = new Headers()
-      for (const name of ['accept-ranges', 'content-length', 'content-range', 'content-type', 'etag', 'last-modified']) {
-        const value = response.headers.get(name)
-        if (value) headers.set(name, value)
-      }
-      return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers })
+      return await withAudioSource(sources, { stage: 'stream', signal: request.signal, method: request.method, range }, async response => response)
     } catch {
       return new Response(null, { status: 502 })
     }

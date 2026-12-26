@@ -144,7 +144,10 @@ export function downloadSingleTrack(track: Track, onProgress?: (message: string)
           job.percent = data.percent; publish()
           onProgress?.(data.phase === 'transcoding' ? '正在转码 MP3 并写入封面标签…' : data.percent === null ? '正在下载…' : `正在下载 ${Math.floor(data.percent)}%`)
         })
-        const result = await window.electronAPI.biliApi.downloadAudio(source.audioUrl, filename, directory, { title: track.title, artist: track.artist, album: track.album || track.title, coverUrl: track.coverUrl || source.coverUrl })
+        // An OTA renderer can be running on a shell with the single-URL bridge.
+        const api = window.electronAPI.biliApi
+        const urls = api.supportsAudioMirrors === true && source.audioUrls?.length ? source.audioUrls : source.audioUrl
+        const result = await api.downloadAudio(urls, filename, directory, { title: track.title, artist: track.artist, album: track.album || track.title, coverUrl: track.coverUrl || source.coverUrl })
         if (control.cancelled) {
           await window.electronAPI.biliApi.deleteDownloadedFile(filename, directory)
           throw new Error('下载已取消')

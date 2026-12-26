@@ -6,6 +6,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 const { execFileSync } = require('node:child_process')
+const electronRequest = require('./fixtures/electronRequest.cjs')
 function load(file, mocks = {}) {
   const source = ts.transpileModule(readFileSync(path.resolve(file), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
   const exports = {}
@@ -172,6 +173,7 @@ test('active downloads are cancelled in Electron and removed from the queue', as
   assert.equal(downloadManager.useDownloadQueue().length, 0)
 })
 test('real FFmpeg export contains MP3 audio, ID3 title/artist/album/cover and final-size integrity receipt', async () => {
+  await fs.mkdir(path.resolve('artifacts'), { recursive: true })
   const root = await fs.mkdtemp(path.resolve('artifacts/mp3-test-'))
   const handlers = new Map(), protocols = new Map(), reports = []
   const source = await fs.readFile('tests/fixtures/silence.m4a')
@@ -180,7 +182,10 @@ test('real FFmpeg export contains MP3 audio, ID3 title/artist/album/cover and fi
     app: { getPath: () => root },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
     protocol: { handle: (name, fn) => protocols.set(name, fn) },
-    net: { fetch: async url => { const image = /hdslb\.com|gtimg\.cn|music\.126\.net/.test(url); return new Response(image ? cover : source, { headers: { 'content-type': image ? 'image/png' : 'audio/mp4', 'content-length': String(image ? cover.length : source.length) } }) } },
+    net: {
+      request: electronRequest(async () => new Response(source, { headers: { 'content-type': 'audio/mp4', 'content-length': String(source.length) } })),
+      fetch: async () => new Response(cover, { headers: { 'content-type': 'image/png', 'content-length': String(cover.length) } }),
+    },
   }
   const transcode = load('electron/transcode.ts', { electron })
   const security = load('electron/security.ts', { electron })

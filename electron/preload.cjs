@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 console.log('[preload] Electron preload script starting...')
 
 const biliApi = {
+  supportsAudioMirrors: true,
+  reportPlaybackError: (event) => ipcRenderer.invoke('bili:playbackDiagnostic', event),
   request: (path) => ipcRenderer.invoke('bili:request', path),
   localAudio: (filename, customDir, size) => ipcRenderer.invoke('bili:localAudio', filename, customDir, size),
   onDownloadProgress: (callback) => {

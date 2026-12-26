@@ -107,6 +107,11 @@ async function run() {
     await sleep(150)
   }
   const clickText = text => js(`(() => { const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === ${JSON.stringify(text)}); if (!button) throw new Error('Missing button: ' + ${JSON.stringify(text)}); button.click(); })()`)
+  const closeNowPlaying = async () => {
+    // GlobalTitleTooltip removes title attributes. Only the collapse button is a direct child.
+    await js('document.querySelector(".now-playing-top > button.now-playing-close").click()')
+    await waitFor(() => js('!document.querySelector(".lyrics-panel")'), 'close now playing')
+  }
   const openTrack = async title => {
     await js(`(() => { const row = [...document.querySelectorAll('.am-track-row')].find(item => item.querySelector('h3')?.textContent === ${JSON.stringify(title)}); if (!row) throw new Error('Missing track'); row.querySelector('.am-track-row__cover button').click(); })()`)
     await waitFor(() => js(`JSON.parse(localStorage.getItem('bilimusic_player_state') || 'null')?.currentTrack?.title === ${JSON.stringify(title)}`), 'current track ' + title)
@@ -130,7 +135,7 @@ async function run() {
   await js('const input = document.querySelector("[aria-label=搜索本地音乐]"); input.focus(); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; setter.call(input, "陈绘宁 橘色"); input.dispatchEvent(new Event("input", {bubbles:true}))')
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 2'), 'artist and album search')
   await clickText('播放全部 (2)')
-  assert.equal(await js('JSON.parse(localStorage.getItem("bilimusic_player_state")).queue.length'), 2)
+  await waitFor(() => js('JSON.parse(localStorage.getItem("bilimusic_player_state"))?.queue.length === 2'), 'filtered play-all queue')
   await js('document.querySelector("[aria-label=清除本地音乐搜索]").click()')
   await clickText('FLAC')
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 2'), 'format filter')
@@ -142,8 +147,7 @@ async function run() {
   await waitFor(() => js('document.querySelector(".lyrics-panel__body")?.textContent.includes("把每一个清晨写成信")'), 'sidecar lyric text')
   await visibleLyrics('把每一个清晨写成信')
   await screenshot('local-sidecar-lyrics')
-  await js('document.querySelector("button[title^=收起]")?.click()')
-  await waitFor(() => js('!document.querySelector(".lyrics-panel")'), 'close lyrics overlay')
+  await closeNowPlaying()
   await openTrack('落日之后')
   if (!(await js('!!document.querySelector(".lyrics-panel")'))) await js('document.querySelector(".player-bar__metadata").click()')
   await waitFor(() => js('document.querySelector(".lyrics-panel__toolbar")?.textContent.includes("内嵌歌词")'), 'embedded lyrics')
@@ -166,8 +170,7 @@ async function run() {
   await waitFor(() => js('document.querySelectorAll(".lyrics-candidate").length > 0'), 'manual matching results')
   await js('document.querySelector(".lyrics-candidate").click()')
   await waitFor(() => js('!document.querySelector(".lyrics-drawer")'), 'manual lyric selection')
-  await js('document.querySelector("button[title^=收起]")?.click()')
-  await waitFor(() => js('!document.querySelector(".lyrics-panel")'), 'close now playing')
+  await closeNowPlaying()
   await js("location.hash='/local-music'; document.documentElement.dataset.theme='light'")
   for (const width of [720, 680]) {
     window.setSize(width, 760)
@@ -182,7 +185,7 @@ async function run() {
   await js('document.querySelector(".local-library__refresh").click()')
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 100'), 'bounded large library rendering')
   await clickText('播放全部')
-  assert.equal(await js('JSON.parse(localStorage.getItem("bilimusic_player_state")).queue.length'), 109)
+  await waitFor(() => js('JSON.parse(localStorage.getItem("bilimusic_player_state"))?.queue.length === 109'), 'complete play-all queue')
   await clickText('再显示 9 首')
   await waitFor(() => js('document.querySelectorAll(".am-track-row").length === 109'), 'load remaining songs')
   assert.deepEqual(failures, [])

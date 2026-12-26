@@ -3,7 +3,7 @@ import { createContext, useContext, useState, useCallback, useMemo, useRef, useE
 import type { Track, RepeatMode } from '@/types'
 import { extractAudio, getMusicFeed } from '@/services/api'
 import { getLocalAudio } from '@/services/downloadManager'
-import { fadeVolume, waitForMetadata, startPlayback, rememberPosition, savedPosition } from '@/services/playback'
+import { createPlaybackPlan, fadeVolume, playbackDiagnostic, waitForMetadata, startPlayback, rememberPosition, savedPosition, type PlaybackStage } from '@/services/playback'
 import { addRecentTrack, toggleFavoriteTrack, loadFavoriteTracks } from '@/utils/storage'
 import { useAppSettings } from '@/hooks/useAppSettings'
 import { reconcileLocalMetadata } from '@/utils/localMetadata'
@@ -142,7 +142,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(() => restoredRef.current.currentTrack)
   const [isPlaying, setIsPlaying] = useState(() => Boolean(restoredRef.current.currentTrack && restoredRef.current.wasPlaying))
   const [progress, setProgress] = useState(() => restoredRef.current.progress)
-  const [duration, setDuration] = useState(() => restoredRef.current.duration)
+  const [metadata, setMetadata] = useState<{ id: string; duration: number } | null>(null)
+  const duration = metadata && metadata.id === currentTrack?.id ? metadata.duration : currentTrack?.duration || 0
   const [volume, setVolumeState] = useState(() => restoredRef.current.volume)
   const [isMuted, setIsMuted] = useState(() => restoredRef.current.isMuted)
   const [repeatMode, setRepeatMode] = useState<RepeatMode>(() => restoredRef.current.repeatMode)
@@ -200,21 +201,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audio.volume = volume / 100
     audioRef.current = audio
 
-    const onTimeUpdate = () => setProgress(audio.currentTime)
-    const onDuration = () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
     const onEnded = () => { /* handled in playTrack */ }
     const onPlaying = () => setIsPlaying(true)
     const onPause = () => setIsPlaying(false)
 
-    audio.addEventListener('timeupdate', onTimeUpdate)
-    audio.addEventListener('loadedmetadata', onDuration)
     audio.addEventListener('ended', onEnded)
     audio.addEventListener('playing', onPlaying)
     audio.addEventListener('pause', onPause)
 
     return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate)
-      audio.removeEventListener('loadedmetadata', onDuration)
       audio.removeEventListener('ended', onEnded)
       audio.removeEventListener('playing', onPlaying)
       audio.removeEventListener('pause', onPause)
@@ -293,22 +288,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!currentTrack || !audio) return
     const track = currentTrack
     const controller = new AbortController()
-    let busy = false, attempts = 0, localSource = false, ready = false
+    const api = window.electronAPI?.biliApi
+    const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
+    const newPlan = () => createPlaybackPlan(
+      () => extractAudio(track.bvid || track.id, fallback, settings.playQuality),
+      Boolean(api?.supportsAudioMirrors && api.streamAudio),
+    )
+    let plan = newPlan()
+    let busy = false, attempts = 0, ready = false
     let lastBookmark = 0
     let stalledTimer: ReturnType<typeof setTimeout> | undefined
     const firstRestore = restoredRef.current.currentTrack?.id === track.id
     const initialPosition = firstRestore ? restoredRef.current.progress : savedPosition(track.id)
+    let retryPosition = initialPosition
     restoredRef.current.currentTrack = null
     const clearStall = () => { clearTimeout(stalledTimer); stalledTimer = undefined }
     const save = () => { if (ready) rememberPosition(track.id, audio.currentTime, audio.duration) }
     const onTime = () => {
+      if (!ready) return
+      setProgress(audio.currentTime)
       if (Date.now() - lastBookmark > 5000) { save(); lastBookmark = Date.now() }
       if (audio.readyState >= 3) clearStall()
+    }
+    const report = (event: { stage: string; reason: string; status?: number }) => {
+      void api?.reportPlaybackError?.({ ...event, attempt: attempts }).catch(() => {})
     }
     async function load(position: number, forceOnline = false) {
       if (busy || controller.signal.aborted) return
       busy = true
       ready = false
+      attempts++
+      retryPosition = position
+      let stage: PlaybackStage = 'resolve'
       clearStall()
       setLoadingAudio(true)
       setPlaybackSource(null)
@@ -316,28 +327,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await fadeVolume(audio!, 0, audio!.paused ? 1 : 150)
         if (controller.signal.aborted) return
         audio!.pause()
+        // A failed lookup must never leave the previous song playable via the retry button.
+        audio!.removeAttribute('src')
+        audio!.load()
         const local = !forceOnline ? await getLocalAudio(track) || (track.isLocal && /^local-[a-f0-9]{64}$/.test(track.id) ? await window.electronAPI?.localMusic?.audioUrl(track.id).catch(() => null) : null) : null
-        const cloudUrl = !local && track.cloudId ? await window.electronAPI?.cloudSync?.audioUrl(track.cloudId).catch(error => { if (track.isLocal) throw error; return null }) : null
+        const cloudUrl = !local && !forceOnline && track.cloudId ? await window.electronAPI?.cloudSync?.audioUrl(track.cloudId).catch(error => { if (track.isLocal) throw error; return null }) : null
+        if (controller.signal.aborted) return
         if (track.isLocal && !local && !cloudUrl) throw new Error('本地音频文件已不可用；请连接保存该歌曲的云端')
-        const fallback = track.aid && track.cid ? { aid: track.aid, cid: track.cid } : undefined
-        const source = local || cloudUrl ? { audioUrl: local || cloudUrl!, duration: track.duration, coverUrl: track.coverUrl, audioQualityLabel: cloudUrl ? '云端原音频' : track.audioFormat || '本地原音频' } : await extractAudio(track.bvid || track.id, fallback, settings.playQuality)
+        const source = local || cloudUrl ? { audioUrl: local || cloudUrl!, duration: track.duration, coverUrl: track.coverUrl, audioQualityLabel: cloudUrl ? '云端原音频' : track.audioFormat || '本地原音频' } : await plan.next()
         if (controller.signal.aborted) return
-        localSource = Boolean(local)
-        const audioUrl = !local && !cloudUrl && window.electronAPI?.biliApi?.streamAudio
-          ? await window.electronAPI.biliApi.streamAudio(source.audioUrl)
-          : source.audioUrl
+        const audioUrl = !local && !cloudUrl && api?.streamAudio
+          ? await api.streamAudio(source.audioUrl)
+          : Array.isArray(source.audioUrl) ? source.audioUrl[0] : source.audioUrl
         if (controller.signal.aborted) return
+        stage = 'metadata'
         audio!.src = audioUrl
         audio!.load()
         await waitForMetadata(audio!, controller.signal)
         if (controller.signal.aborted) return
-        const duration = Number.isFinite(audio!.duration) ? audio!.duration : source.duration
+        const duration = Number.isFinite(audio!.duration) && audio!.duration > 0 ? audio!.duration : source.duration || track.duration
         audio!.currentTime = Math.max(0, Math.min(position, Math.max(0, duration - 0.5)))
         setProgress(audio!.currentTime)
-        setDuration(duration)
-        setPlaybackSource(localSource ? 'local' : cloudUrl ? 'cloud' : 'online')
+        setMetadata({ id: track.id, duration })
+        setPlaybackSource(local ? 'local' : cloudUrl ? 'cloud' : 'online')
         ready = true
         if (shouldAutoplayRef.current) {
+          stage = 'start'
           await startPlayback(audio!, controller.signal)
           if (controller.signal.aborted) return
           await fadeVolume(audio!, targetVolumeRef.current)
@@ -348,12 +363,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (controller.signal.aborted) return
-        if (!track.isLocal && attempts < 2 && !(error instanceof DOMException && error.name === 'NotAllowedError')) {
-          attempts++
+        const diagnostic = playbackDiagnostic(stage, error, audio!.error?.code)
+        if (stage === 'start' && !shouldAutoplayRef.current && diagnostic.reason === 'aborted') return
+        report(diagnostic)
+        if (!track.isLocal && plan.hasNext() && diagnostic.reason !== 'not-allowed') {
           busy = false
           await load(position, true)
           return
         }
+        ready = false
+        audio!.pause()
+        audio!.removeAttribute('src')
+        audio!.load()
+        setPlaybackSource(null)
         setIsPlaying(false)
         showToast(track.isLocal ? '本地音乐无法读取，请检查文件是否存在及格式是否受支持' : navigator.onLine ? '暂时无法播放，点击播放可重新连接' : '当前离线，未找到完整的本地音轨')
       } finally {
@@ -362,22 +384,38 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     }
     const recover = () => {
-      if (busy || controller.signal.aborted) return
+      if (busy || !ready || controller.signal.aborted) return
       save()
+      report(audio.error ? playbackDiagnostic('playback', audio.error, audio.error.code) : { stage: 'playback', reason: 'stalled' })
       if (track.isLocal && !track.cloudId) {
         setLoadingAudio(false); setIsPlaying(false); audio.pause()
         showToast('本地音乐无法读取，请检查文件是否存在及格式是否受支持')
         return
       }
-      if (attempts >= 2) { setLoadingAudio(false); setIsPlaying(false); audio.pause(); showToast('音频连接中断，点击播放重试'); return }
-      attempts++
-      void load(audio.currentTime || progressRef.current, localSource)
+      if (track.isLocal ? attempts >= 3 : !plan.hasNext()) {
+        retryPosition = audio.currentTime || progressRef.current
+        ready = false
+        audio.pause()
+        audio.removeAttribute('src')
+        audio.load()
+        setPlaybackSource(null)
+        setLoadingAudio(false)
+        setIsPlaying(false)
+        showToast('音频连接中断，点击播放重试')
+        return
+      }
+      void load(audio.currentTime || progressRef.current, !track.isLocal)
     }
     const onStall = () => {
       if (!shouldAutoplayRef.current || busy || stalledTimer) return
       stalledTimer = setTimeout(recover, 12000)
     }
-    retryPlaybackRef.current = () => { attempts = 0; void load(audio.currentTime || progressRef.current) }
+    retryPlaybackRef.current = () => {
+      if (busy) return
+      plan = newPlan()
+      attempts = 0
+      void load(ready ? audio.currentTime || progressRef.current : retryPosition)
+    }
     audio.addEventListener('error', recover)
     audio.addEventListener('stalled', onStall)
     audio.addEventListener('waiting', onStall)
@@ -584,6 +622,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     shouldAutoplayRef.current = false
     setQueue([])
     setCurrentTrack(null)
+    setMetadata(null)
+    setProgress(0)
+    setLoadingAudio(false)
+    setPlaybackSource(null)
     setIsPlaying(false)
     if (audioRef.current) {
       audioRef.current.pause()

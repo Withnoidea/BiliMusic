@@ -1,6 +1,8 @@
 import type { ArtworkRequest, ArtworkResult, ChartSnapshot } from './musicCatalog'
 
 interface BiliApi {
+  supportsAudioMirrors?: boolean
+  reportPlaybackError?: (event: { stage: string; reason: string; attempt?: number; status?: number }) => Promise<void>
   request: (path: string) => Promise<any>
   localAudio: (filename: string, customDir?: string, size?: number) => Promise<string | null>
   onDownloadProgress: (callback: (data: { filename: string; received: number; total: number; percent: number | null; phase?: 'downloading' | 'transcoding' | 'completed' }) => void) => () => void
@@ -25,12 +27,12 @@ interface BiliApi {
     audioMimeType: string
     bandwidth: number
   }>
-  streamAudio: (audioUrl: string) => Promise<string>
+  streamAudio: (audioUrl: string | string[]) => Promise<string>
   cancelDownloadAudio: (filename: string, customDir?: string) => Promise<boolean>
   getDownloadDir: (customDir?: string) => Promise<string>
   deleteDownloadedFile: (filename: string, customDir?: string) => Promise<{ success: boolean; error?: string }>
   checkDownloadedFiles: (filenames: string[], customDir?: string) => Promise<Record<string, { exists: boolean; size?: number }>>
-  downloadAudio: (audioUrl: string, filename: string, customDir?: string, metadata?: { title: string; artist: string; album?: string; coverUrl?: string }) => Promise<{
+  downloadAudio: (audioUrl: string | string[], filename: string, customDir?: string, metadata?: { title: string; artist: string; album?: string; coverUrl?: string }) => Promise<{
     filePath: string
     size: number
   }>

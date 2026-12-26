@@ -1,5 +1,6 @@
 import { ipcMain, session, type IpcMainInvokeEvent } from 'electron'
 import { registerDownloadHandlers } from './downloads'
+import { logPlaybackDiagnostic } from './playbackDiagnostics'
 import { assertTrustedSender } from './security'
 
 const BILI_API = 'https://api.bilibili.com'
@@ -14,6 +15,7 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
 
 export function registerBiliApiHandlers() {
   registerDownloadHandlers()
+  handle('bili:playbackDiagnostic', (_event, event) => logPlaybackDiagnostic(event))
   handle('bili:request', async (event, urlPath: string) => {
     assertTrustedSender(event)
     if (typeof urlPath !== 'string' || !urlPath.startsWith('/x/')) throw new Error('不允许的 API 路径')

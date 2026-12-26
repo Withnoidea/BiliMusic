@@ -4,7 +4,7 @@
  * 已验证的 API 接口，通过浏览器 Cookie 认证访问 B 站接口
  */
 
-import { audioQualityLabel, selectAudioStream, availableAudioStreams, type AudioQuality } from '@/utils/audioQuality'
+import { audioQualityLabel, orderedAudioStreams, availableAudioStreams, type AudioQuality } from '@/utils/audioQuality'
 
 const BILI_API = 'https://api.bilibili.com'
 async function biliRequest(input: string, init?: RequestInit): Promise<Pick<Response, 'json'>> {
@@ -419,7 +419,9 @@ export interface AudioStream {
   codecid: number
   codecs?: string
   baseUrl: string
-  backupUrl: string[]
+  backupUrl?: string[] | null
+  base_url?: string
+  backup_url?: string[] | null
 }
 
 export interface VideoStream {
@@ -626,9 +628,45 @@ export interface TrackSource {
   coverUrl: string
   duration: number
   audioUrl: string
+  audioUrls?: string[]
+  audioAlternatives?: Array<{ audioUrls: string[]; audioQualityLabel: string }>
   audioQuality: number
   audioMimeType: string
   audioQualityLabel?: string
+}
+
+// Keep byte ranges within one representation. Changing bitrate requires a fresh
+// media source and a seek by playback time, never a byte offset from another file.
+function audioSource(playData: PlayUrlData, quality: AudioQuality) {
+  const streams = availableAudioStreams(playData.dash).map(stream => {
+    const urls = [stream.baseUrl, stream.base_url,
+      ...(Array.isArray(stream.backupUrl) ? stream.backupUrl : []),
+      ...(Array.isArray(stream.backup_url) ? stream.backup_url : [])]
+    const audioUrls = urls.map(url => typeof url === 'string' ? toHttpsUrl(url.trim()) : '').filter(Boolean)
+    return { ...stream, audioUrls }
+  }).filter(stream => stream.audioUrls.length)
+  const [primary, ...lower] = orderedAudioStreams(streams, quality)
+  if (!primary) throw new Error('音源未提供可播放的音频')
+
+  const seen = new Set<string>()
+  const uniqueUrls = (urls: string[]) => {
+    const unique = [...new Set(urls)].filter(url => !seen.has(url)).slice(0, 8)
+    unique.forEach(url => seen.add(url))
+    return unique
+  }
+  const audioUrls = uniqueUrls(primary.audioUrls)
+  const audioAlternatives = lower.map(stream => ({
+    audioUrls: uniqueUrls(stream.audioUrls),
+    audioQualityLabel: audioQualityLabel(stream, '高品质'),
+  })).filter(stream => stream.audioUrls.length)
+  return {
+    audioUrl: audioUrls[0],
+    audioUrls,
+    audioAlternatives,
+    audioQuality: primary.quality,
+    audioMimeType: primary.mimeType,
+    audioQualityLabel: audioQualityLabel(primary, quality),
+  }
 }
 
 /**
@@ -663,8 +701,6 @@ export async function extractAudioFromVideo(
   try {
     const detail = await getVideoDetail(bvid)
     const playData = await getPlayUrl(bvid, detail.cid)
-    const bestAudio = selectAudioStream(availableAudioStreams(playData.dash), quality)
-    const audioUrl = bestAudio.baseUrl
 
     return {
       bvid: detail.bvid,
@@ -674,10 +710,7 @@ export async function extractAudioFromVideo(
       artist: detail.owner.name,
       coverUrl: toHttpsUrl(detail.pic),
       duration: detail.duration,
-      audioUrl,
-      audioQuality: bestAudio.quality,
-      audioMimeType: bestAudio.mimeType,
-      audioQualityLabel: audioQualityLabel(bestAudio, quality),
+      ...audioSource(playData, quality),
     }
   } catch (e) {
     if (fallback?.aid && fallback?.cid) {
@@ -701,9 +734,6 @@ async function extractAudioByAvidCid(
   const playData = await biliFetch<PlayUrlData>('/x/player/playurl', {
     params: { avid: aid, cid, qn: 0, fnver: 0, fnval: 16, fourk: 1 },
   })
-  const audioStreams = availableAudioStreams(playData.dash)
-  if (!audioStreams?.length) throw new Error('No audio stream available')
-  const bestAudio = selectAudioStream(audioStreams, quality)
 
   return {
     bvid,
@@ -713,10 +743,7 @@ async function extractAudioByAvidCid(
     artist: '',
     coverUrl: '',
     duration: 0,
-    audioUrl: bestAudio.baseUrl,
-    audioQualityLabel: audioQualityLabel(bestAudio, quality),
-    audioQuality: bestAudio.quality,
-    audioMimeType: bestAudio.mimeType,
+    ...audioSource(playData, quality),
   }
 }
 
